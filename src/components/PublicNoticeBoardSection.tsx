@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Bell, Calendar, ArrowRight, AlertCircle, X, User } from 'lucide-react';
+import { Bell, Calendar, ArrowRight, AlertCircle, X, User, MessageSquarePlus } from 'lucide-react';
 import { Language, AppView, SystemAnnouncement } from '../types';
 import { getStoredAnnouncements } from '../data/mockData';
+import { pickLang } from '../translations';
 
 interface PublicNoticeBoardSectionProps {
   currentLang: Language;
   onNavigate: (view: AppView) => void;
+  onOpenContactAdmin?: () => void;
 }
 
 const COPY: Record<
@@ -66,7 +68,8 @@ const COPY: Record<
 
 export const PublicNoticeBoardSection: React.FC<PublicNoticeBoardSectionProps> = ({
   currentLang,
-  onNavigate
+  onNavigate,
+  onOpenContactAdmin
 }) => {
   const copy = COPY[currentLang];
   const [announcements, setAnnouncements] = useState<SystemAnnouncement[]>(getStoredAnnouncements);
@@ -105,14 +108,14 @@ export const PublicNoticeBoardSection: React.FC<PublicNoticeBoardSectionProps> =
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
           <div className="max-w-2xl">
-            <div className="flex items-center gap-2 text-xs font-semibold tracking-wide text-amber-700">
+            <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.02em] text-amber-700">
               <Bell className="w-4 h-4" />
               <span>{copy.kicker}</span>
             </div>
-            <h2 className="font-serif text-3xl sm:text-4xl font-bold text-[#0b172a] mt-2">
+            <h2 className="font-serif text-[clamp(1.85rem,3vw,2.5rem)] leading-[1.12] tracking-[-0.025em] font-bold text-[#0b172a] mt-2">
               {copy.heading}
             </h2>
-            <p className="text-slate-600 text-sm sm:text-base mt-2 leading-relaxed">
+            <p className="text-slate-600 text-[15px] leading-[1.68] mt-2.5">
               {copy.subtitle}
             </p>
           </div>
@@ -169,10 +172,10 @@ export const PublicNoticeBoardSection: React.FC<PublicNoticeBoardSectionProps> =
                     </div>
                   )}
 
-                  <h3 className="font-serif text-lg font-bold text-[#0b172a] mt-2 leading-snug">
+                  <h3 className="font-serif text-[19px] font-bold tracking-[-0.015em] text-[#0b172a] mt-2 leading-[1.3]">
                     {item.title}
                   </h3>
-                  <p className="text-slate-600 text-sm mt-2.5 leading-relaxed line-clamp-3">
+                  <p className="text-slate-600 text-[14.5px] mt-2.5 leading-[1.65] line-clamp-3">
                     {item.content}
                   </p>
                 </div>
@@ -196,7 +199,19 @@ export const PublicNoticeBoardSection: React.FC<PublicNoticeBoardSectionProps> =
           </div>
         )}
 
-        <div className="mt-8 flex justify-end">
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
+          {onOpenContactAdmin ? (
+            <button
+              type="button"
+              onClick={onOpenContactAdmin}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0b172a] hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
+            >
+              <MessageSquarePlus className="w-4 h-4 text-amber-400" />
+              <span>{pickLang(currentLang, 'Admin Qunnami (Gaaffii & Ergaa Ergi)', 'Contact Admin (Send Inquiry)', 'አስተዳደሩን ያግኙ')}</span>
+            </button>
+          ) : (
+            <span />
+          )}
           <button
             type="button"
             onClick={() => onNavigate('status_check')}

@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import {
   ArrowRight,
   Lock,
-  Building2
+  Building2,
+  MessageSquarePlus
 } from 'lucide-react';
 import { Language, AppView } from '../types';
 import { translations, pickLang } from '../translations';
@@ -13,12 +14,14 @@ interface HeroSectionProps {
   currentLang: Language;
   onNavigate: (view: AppView) => void;
   onQuickTrack: (code: string) => void;
+  onOpenContactAdmin?: () => void;
 }
 
 export const HeroSection: React.FC<HeroSectionProps> = ({
   currentLang,
   onNavigate,
-  onQuickTrack
+  onQuickTrack,
+  onOpenContactAdmin
 }) => {
   const t = translations[currentLang];
   const [quickCode, setQuickCode] = useState('');
@@ -86,7 +89,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             {/* Left Dominant Editorial Column */}
             <div className="lg:col-span-8 space-y-6 max-w-3xl">
               {/* Quiet Unboxed Institutional Metadata */}
-              <div className="flex flex-wrap items-center gap-2 text-xs font-medium tracking-wide text-amber-300">
+              <div className="flex flex-wrap items-center gap-2 text-xs sm:text-[13px] font-semibold tracking-[0.02em] text-amber-300">
                 <span>{CHILIMO_INFO.location}</span>
                 <span aria-hidden="true" className="text-slate-400">·</span>
                 <span>{CHILIMO_INFO.grades}</span>
@@ -94,16 +97,16 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 <span>{t.heroBadge}</span>
               </div>
 
-              <div className="space-y-3">
-                <h1 className="font-serif font-bold tracking-tight text-white leading-[1.08] text-[clamp(2.25rem,4.2vw,3.75rem)]">
+              <div className="space-y-3.5">
+                <h1 className="font-serif font-bold tracking-[-0.03em] text-white leading-[1.06] text-[clamp(2.35rem,4.4vw,4rem)]">
                   {t.heroHeading}
                 </h1>
-                <p className="font-serif italic text-lg sm:text-xl text-amber-300/95">
-                  "{CHILIMO_INFO.motto}"
+                <p className="font-serif italic text-lg sm:text-[22px] tracking-[-0.01em] text-amber-300/95">
+                  &ldquo;{CHILIMO_INFO.motto}&rdquo;
                 </p>
               </div>
 
-              <p className="text-slate-200 text-base sm:text-lg max-w-2xl leading-relaxed font-normal">
+              <p className="text-slate-200 text-base sm:text-[17px] max-w-2xl leading-[1.68] tracking-[0.006em] font-normal">
                 {t.heroDesc}
               </p>
 
@@ -124,6 +127,17 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   <Lock className="w-4 h-4 text-amber-300" />
                   <span>{t.navLogin}</span>
                 </button>
+
+                {onOpenContactAdmin && (
+                  <button
+                    type="button"
+                    onClick={onOpenContactAdmin}
+                    className="px-5 py-3.5 bg-emerald-600/90 hover:bg-emerald-500 border border-emerald-400/50 text-white font-semibold text-sm rounded-lg transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                  >
+                    <MessageSquarePlus className="w-4 h-4 text-amber-300" />
+                    <span>{pickLang(currentLang, 'Admin Qunnami (Send to Admin)', 'Contact Admin', 'አስተዳደሩን ያግኙ')}</span>
+                  </button>
+                )}
               </div>
 
               {/* Clean Application Tracking Lookup */}
@@ -169,20 +183,22 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
             {/* Right Crest Seal Card — Subtle Editorial Frame */}
             <div className="hidden lg:flex lg:col-span-4 justify-end">
-              <div className="bg-[#0b172a]/80 backdrop-blur-md border border-white/15 rounded-2xl p-7 text-center w-full max-w-xs">
-                <img
-                  src={logoUrl}
-                  alt="Chilimo Academy Crest"
-                  className="w-40 h-40 mx-auto object-contain drop-shadow-xl mb-4"
-                />
-                <div className="text-xs text-amber-300 font-medium tracking-wide">
+              <div className="bg-[#0b172a]/85 backdrop-blur-md border border-amber-400/25 rounded-2xl p-7 text-center w-full max-w-xs shadow-2xl">
+                <div className="w-52 h-36 mx-auto bg-white rounded-2xl p-3 shadow-lg ring-2 ring-amber-400/70 flex items-center justify-center mb-4">
+                  <img
+                    src={logoUrl}
+                    alt="Chilimo Academy Crest"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <div className="text-xs text-amber-300 font-semibold tracking-[0.04em]">
                   Burayu, Oromia
                 </div>
-                <h2 className="font-serif text-xl font-bold text-white mt-1">
+                <h2 className="font-serif text-2xl font-bold tracking-[-0.02em] text-white mt-1">
                   {CHILIMO_INFO.name}
                 </h2>
-                <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
-                  KG 1–3 & Grades 1–8 · Afaan Oromoo, English & Amharic
+                <p className="text-xs text-slate-300 mt-1.5 leading-relaxed tracking-[0.01em]">
+                  KG 1–3 &amp; Grades 1–8 · Afaan Oromoo, English &amp; Amharic
                 </p>
               </div>
             </div>
@@ -195,20 +211,20 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-6 md:divide-x md:divide-white/10">
             <div className="md:pr-6">
-              <div className="text-2xl sm:text-3xl font-bold text-white tabular-nums">850+</div>
-              <div className="text-xs text-slate-300 mt-1">{t.heroStatStudents}</div>
+              <div className="font-serif text-3xl sm:text-4xl font-bold tracking-[-0.03em] text-white tabular-nums">850+</div>
+              <div className="text-xs sm:text-[13px] font-medium tracking-[0.01em] text-slate-300 mt-1">{t.heroStatStudents}</div>
             </div>
             <div className="md:px-6">
-              <div className="text-2xl sm:text-3xl font-bold text-amber-400 tabular-nums">99%</div>
-              <div className="text-xs text-slate-300 mt-1">{t.heroStatPass}</div>
+              <div className="font-serif text-3xl sm:text-4xl font-bold tracking-[-0.03em] text-amber-400 tabular-nums">99%</div>
+              <div className="text-xs sm:text-[13px] font-medium tracking-[0.01em] text-slate-300 mt-1">{t.heroStatPass}</div>
             </div>
             <div className="md:px-6">
-              <div className="text-2xl sm:text-3xl font-bold text-white tabular-nums">42+</div>
-              <div className="text-xs text-slate-300 mt-1">{t.heroStatTeachers}</div>
+              <div className="font-serif text-3xl sm:text-4xl font-bold tracking-[-0.03em] text-white tabular-nums">42+</div>
+              <div className="text-xs sm:text-[13px] font-medium tracking-[0.01em] text-slate-300 mt-1">{t.heroStatTeachers}</div>
             </div>
             <div className="md:pl-6">
-              <div className="text-2xl sm:text-3xl font-bold text-white tabular-nums">6</div>
-              <div className="text-xs text-slate-300 mt-1">{t.heroStatBuses}</div>
+              <div className="font-serif text-3xl sm:text-4xl font-bold tracking-[-0.03em] text-white tabular-nums">6</div>
+              <div className="text-xs sm:text-[13px] font-medium tracking-[0.01em] text-slate-300 mt-1">{t.heroStatBuses}</div>
             </div>
           </div>
         </div>

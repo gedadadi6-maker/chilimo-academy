@@ -88,7 +88,10 @@ import {
   publishAnnouncementWithNotification,
   getStoredPaymentInfoSettings,
   savePaymentInfoSettings,
-  formatActiveBankSummary
+  formatActiveBankSummary,
+  getAllSyncedIdCards,
+  updateIdCardPhotoAndInfo,
+  getUnifiedAdminInboxItems
 } from '../data/mockData';
 import { FinanceAuditDashboard } from './FinanceAuditDashboard';
 import { SchoolAssetInventoryView } from './SchoolAssetInventoryView';
@@ -96,6 +99,7 @@ import { ParentSmsDispatcherModal } from './ParentSmsDispatcherModal';
 import { Grade8ExamArchiveModal } from './Grade8ExamArchiveModal';
 import { StudentConductClinicModal } from './StudentConductClinicModal';
 import { SmartDigitalIdCardModal } from './SmartDigitalIdCardModal';
+import { DigitalIDCard, type DigitalIdCardKind } from './DigitalIDCard';
 import { OfficialReportCardModal } from './OfficialReportCardModal';
 import { KgMilestoneHubModal } from './KgMilestoneHubModal';
 import { ExamTimetableHallTicketModal } from './ExamTimetableHallTicketModal';
@@ -125,10 +129,37 @@ import { AdminAcademicOversightPanel } from './AdminAcademicOversightPanel';
 import { AdminAuditLogsPanel } from './AdminAuditLogsPanel';
 import { AdminServicesHubPanel, type AdminServiceEntry } from './AdminServicesHubPanel';
 import { fetchCloudApplications } from '../lib/backupAndSync';
+import { readAndCompressUpload } from '../utils/imageUpload';
 import { BusLiveTrackerModal } from './BusLiveTrackerModal';
 import { DirectMessagingBox } from './DirectMessagingBox';
 import { KgLearningHub } from './KgLearningHub';
-import { Package, Smartphone, HeartPulse, QrCode, Baby, Compass, GraduationCap, Zap, Cloud, KeyRound, RotateCcw, Printer, Camera, FileText, Sliders, Megaphone, BarChart3, Menu, X, ChevronDown, Utensils, CalendarClock, Library, LayoutGrid, MessageSquare, ClipboardCheck, MapPin, Image as ImageIcon } from 'lucide-react';
+import { BulkImportExportPanel } from './BulkImportExportPanel';
+import { MasterRosterTranscriptPanel } from './MasterRosterTranscriptPanel';
+import { TimetableBuilderPanel } from './TimetableBuilderPanel';
+import { GateCheckInStationPanel } from './GateCheckInStationPanel';
+import { PtmAndHomeworkPanel } from './PtmAndHomeworkPanel';
+import { ClassroomSeatMapPanel } from './ClassroomSeatMapPanel';
+import { StudentInterventionAndMeritPanel } from './StudentInterventionAndMeritPanel';
+import { CredentialVerifierAndEventsPanel } from './CredentialVerifierAndEventsPanel';
+import { InteractiveStemLabPanel } from './InteractiveStemLabPanel';
+import { TrilingualLexiconPanel } from './TrilingualLexiconPanel';
+import { VisitorPickupPassPanel } from './VisitorPickupPassPanel';
+import { SmartOmrScannerPanel } from './SmartOmrScannerPanel';
+import { CampusBellSchedulePanel } from './CampusBellSchedulePanel';
+import { CampusResourceHelpdeskPanel } from './CampusResourceHelpdeskPanel';
+import { TuitionInstallmentScholarshipPanel } from './TuitionInstallmentScholarshipPanel';
+import { BusBoardingManifestPanel } from './BusBoardingManifestPanel';
+import { AdminCentralInboxPanel } from './AdminCentralInboxPanel';
+import { ExpressPickupQueuePanel } from './ExpressPickupQueuePanel';
+import { ReadingChallengeHouseCupPanel } from './ReadingChallengeHouseCupPanel';
+import { AcademicAdvisorPanel } from './AcademicAdvisorPanel';
+import { TeacherOvertimeTrackerPanel } from './TeacherOvertimeTrackerPanel';
+import { OnlineAdmissionHubSection } from './OnlineAdmissionHubSection';
+import { SchoolStorePanel } from './SchoolStorePanel';
+import { ClearanceAndLostFoundPanel } from './ClearanceAndLostFoundPanel';
+import { FieldTripConsentPanel } from './FieldTripConsentPanel';
+import { TeacherObservationCpdPanel } from './TeacherObservationCpdPanel';
+import { Package, Smartphone, HeartPulse, QrCode, Baby, Compass, GraduationCap, Zap, Cloud, KeyRound, RotateCcw, Printer, Camera, FileText, Sliders, Megaphone, BarChart3, Menu, X, ChevronDown, Utensils, CalendarClock, Library, LayoutGrid, MessageSquare, ClipboardCheck, MapPin, Image as ImageIcon, ImagePlus, Upload, Star, CalendarDays, Atom, Languages, ScanLine, BellRing, Wrench, Percent, UserCheck, Inbox, Car, Trophy, Target, Wallet, ShoppingBag, ClipboardList } from 'lucide-react';
 
 interface AdminDashboardProps {
   currentLang: Language;
@@ -151,6 +182,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Tab State: Admin Tools
   type AdminTab = 
+    | 'central_inbox'
     | 'approvals'
     | 'finance_department'
     | 'inventory'
@@ -181,15 +213,55 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'audit_logs'
     | 'messages'
     | 'kg_studio'
+    | 'digital_id_cards'
+    | 'bulk_import_export'
+    | 'master_roster'
+    | 'gate_checkin'
+    | 'ptm_scheduler'
+    | 'seat_map'
+    | 'intervention_merits'
+    | 'events_verifier'
+    | 'stem_lab'
+    | 'lexicon'
+    | 'pickup_pass'
+    | 'omr_scanner'
+    | 'bell_automation'
+    | 'resource_helpdesk'
+    | 'scholarship_installments'
+    | 'bus_boarding'
+    | 'express_pickup'
+    | 'reading_cup'
+    | 'academic_advisor'
+    | 'overtime_tracker'
+    | 'school_store'
+    | 'clearance_lost_found'
+    | 'field_trips'
+    | 'obs_cpd'
     | 'all_services'
     | 'backup_restore';
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('approvals');
+  const [activeTab, setActiveTab] = useState<AdminTab>('central_inbox');
+  const [inboxPendingCount, setInboxPendingCount] = useState<number>(
+    () => getUnifiedAdminInboxItems().filter((item) => item.status === 'pending').length
+  );
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
   const [showSmsModal, setShowSmsModal] = useState<boolean>(false);
   const [showClinicModal, setShowClinicModal] = useState<boolean>(false);
   const [showG8Modal, setShowG8Modal] = useState<boolean>(false);
   const [showIdCardModal, setShowIdCardModal] = useState<boolean>(false);
+  const [idCardHolderId, setIdCardHolderId] = useState<string>('151');
+  const [studioCards, setStudioCards] = useState(() => getAllSyncedIdCards());
+  const [studioMode, setStudioMode] = useState<'roster' | 'custom'>('roster');
+  const [studioSearch, setStudioSearch] = useState<string>('');
+  const [studioSelectedId, setStudioSelectedId] = useState<string>('151');
+  const [customIdName, setCustomIdName] = useState<string>('Biqila Tolera Gemeda');
+  const [customIdRole, setCustomIdRole] = useState<string>('Student');
+  const [customIdKind, setCustomIdKind] = useState<DigitalIdCardKind>('student');
+  const [customIdNumber, setCustomIdNumber] = useState<string>('CHA-2026-151');
+  const [customIdDept, setCustomIdDept] = useState<string>('Grade 7 - Section B');
+  const [customIdPhone, setCustomIdPhone] = useState<string>('0912305111');
+  const [customIdBlood, setCustomIdBlood] = useState<string>('O+');
+  const [customIdPhoto, setCustomIdPhoto] = useState<string>('');
   const [showReportCardModal, setShowReportCardModal] = useState<boolean>(false);
   const [showKgModal, setShowKgModal] = useState<boolean>(false);
   const [showExamModal, setShowExamModal] = useState<boolean>(false);
@@ -232,6 +304,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setPaymentMethods(getStoredPayments());
       setPaymentInfoSettings(getStoredPaymentInfoSettings());
       setApplications(getStoredApplications());
+      setStudioCards(getAllSyncedIdCards());
     };
     window.addEventListener('chilimo:data-updated', syncLive);
     return () => window.removeEventListener('chilimo:data-updated', syncLive);
@@ -278,6 +351,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     };
   }, [firebaseIdToken]);
 
+  useEffect(() => {
+    const syncInboxBadge = () => {
+      setInboxPendingCount(
+        getUnifiedAdminInboxItems().filter((item) => item.status === 'pending').length
+      );
+    };
+    window.addEventListener('chilimo:data-updated', syncInboxBadge);
+    window.addEventListener('chilimo:notification', syncInboxBadge);
+    return () => {
+      window.removeEventListener('chilimo:data-updated', syncInboxBadge);
+      window.removeEventListener('chilimo:notification', syncInboxBadge);
+    };
+  }, []);
+
   // Finance & Class Periods state
   const [financeTransactions, setFinanceTransactions] = useState<FinanceTransaction[]>(getStoredFinanceTransactions());
   const [financeFilter, setFinanceFilter] = useState<'all' | 'income' | 'expense'>('all');
@@ -312,14 +399,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // --- SUB-FORM STATES ---
   // 1. Direct Register User
   const [regName, setRegName] = useState('');
-  const [regRole, setRegRole] = useState<'student' | 'teacher' | 'parent'>('student');
+  const [regRole, setRegRole] = useState<'student' | 'teacher' | 'parent' | 'employee'>('student');
   const [regDept, setRegDept] = useState('Grade 4 - Primary');
   const [regLinkedStudentId, setRegLinkedStudentId] = useState('151');
   const [regEmail, setRegEmail] = useState('');
   const [regPhone, setRegPhone] = useState('0912305111');
   const [regPass, setRegPass] = useState('123');
+  const [regPhotoUrl, setRegPhotoUrl] = useState('');
   const [userSearch, setUserSearch] = useState('');
-  const [userRoleFilter, setUserRoleFilter] = useState<'all' | 'admin' | 'teacher' | 'student' | 'parent'>('all');
+  const [userRoleFilter, setUserRoleFilter] = useState<'all' | 'admin' | 'teacher' | 'student' | 'parent' | 'employee'>('all');
   const [showUserPasswords, setShowUserPasswords] = useState(true);
 
   // 2. Add Subject
@@ -490,12 +578,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           : regDept,
       studentIdLinked: regRole === 'parent' ? regLinkedStudentId : undefined,
       password: regPass,
-      phone: regPhone
+      phone: regPhone,
+      photoUrl: regPhotoUrl || undefined
     };
     const updated = [newUser, ...users];
     setUsers(updated);
     saveAllUsers(updated);
     setRegName('');
+    setRegPhotoUrl('');
     showToast(`New ${regRole.toUpperCase()} registered with User ID: ${randomId} (Password: ${regPass})`);
     setActiveTab('view_users');
   };
@@ -793,6 +883,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
+              onClick={() => selectTab('central_inbox')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                activeTab === 'central_inbox'
+                  ? 'bg-[#0f1e36] text-amber-400 border-[#0f1e36]'
+                  : 'bg-amber-50 hover:bg-amber-100 text-[#0f1e36] border-amber-300'
+              }`}
+            >
+              <Inbox className="w-3.5 h-3.5 text-amber-600" />
+              <span>{currentLang === 'om' ? 'Wiirtuu Ergaa (Central Inbox)' : 'Central Admin Inbox'}</span>
+              {inboxPendingCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-mono tabular-nums">
+                  {inboxPendingCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => selectTab('all_services')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
                 activeTab === 'all_services'
@@ -831,11 +939,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="bg-[#0b172a] text-white rounded-2xl p-6 sm:p-7 mb-6 shadow-sm border border-slate-800 print:hidden">
           <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6">
             <div className="flex items-center gap-5">
-              <div className="p-1.5 bg-white/10 rounded-2xl border border-amber-400/40 shrink-0">
+              <div className="p-2 bg-white rounded-2xl border border-amber-400/60 shadow-md shrink-0">
                 <img 
                   src={schoolLogoUrl} 
                   alt="Chilimo Logo" 
-                  className="w-16 h-16 sm:w-20 sm:h-20 object-contain"
+                  className="w-20 h-14 sm:w-24 sm:h-16 object-contain"
                 />
               </div>
               <div>
@@ -903,6 +1011,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {pickLang(currentLang, '01. Hoggansa & Portaalota', '01. Core & Portal Access', '01. አስተዳደር እና ፖርታሎች')}
               </div>
               <div className="space-y-0.5">
+                <button onClick={() => selectTab('central_inbox')} className={navButtonClass(activeTab === 'central_inbox')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <Inbox className={`w-4 h-4 shrink-0 ${activeTab === 'central_inbox' ? 'text-amber-400' : 'text-amber-600'}`} />
+                    <span className="truncate">
+                      {pickLang(
+                        currentLang,
+                        'Wiirtuu Ergaa & Gaaffilee (Inbox)',
+                        'Central Admin Inbox',
+                        'ማዕከላዊ የመልእክት ሳጥን'
+                      )}
+                    </span>
+                  </span>
+                  {inboxPendingCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-mono tabular-nums">
+                      {inboxPendingCount}
+                    </span>
+                  )}
+                </button>
                 <button onClick={() => selectTab('all_services')} className={navButtonClass(activeTab === 'all_services')}>
                   <span className="flex items-center gap-2 truncate">
                     <LayoutGrid className={`w-4 h-4 shrink-0 ${activeTab === 'all_services' ? 'text-amber-400' : 'text-amber-600'}`} />
@@ -990,6 +1116,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <span className="truncate">{t.empBills}</span>
                   </span>
                 </button>
+                <button onClick={() => selectTab('scholarship_installments')} className={navButtonClass(activeTab === 'scholarship_installments')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <Percent className={`w-4 h-4 shrink-0 ${activeTab === 'scholarship_installments' ? 'text-amber-400' : 'text-emerald-600'}`} />
+                    <span className="truncate">{currentLang === 'om' ? 'Hir’ina & Kaffaltii Marsaa' : 'Discounts & Installments'}</span>
+                  </span>
+                </button>
                 <button onClick={() => selectTab('fee_settings')} className={navButtonClass(activeTab === 'fee_settings')}>
                   <span className="flex items-center gap-2 truncate">
                     <Sliders className={`w-4 h-4 shrink-0 ${activeTab === 'fee_settings' ? 'text-amber-400' : 'text-slate-500'}`} />
@@ -1014,6 +1146,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <span className="truncate">{t.empBuses}</span>
                   </span>
                 </button>
+                <button onClick={() => selectTab('bus_boarding')} className={navButtonClass(activeTab === 'bus_boarding')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <UserCheck className={`w-4 h-4 shrink-0 ${activeTab === 'bus_boarding' ? 'text-amber-400' : 'text-emerald-600'}`} />
+                    <span className="truncate">{currentLang === 'om' ? 'Yaabbannaa Baasii QR' : 'Bus QR Boarding'}</span>
+                  </span>
+                </button>
                 <button onClick={() => { setShowBusTrackerModal(true); setMobileSidebarOpen(false); }} className={navButtonClass(false)}>
                   <span className="flex items-center gap-2 truncate">
                     <MapPin className="w-4 h-4 shrink-0 text-amber-600" />
@@ -1036,6 +1174,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <span className="flex items-center gap-2 truncate">
                     <DollarSign className="w-4 h-4 shrink-0 text-emerald-600" />
                     <span className="truncate">Mindaa &amp; Hojjettoota</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('overtime_tracker')} className={navButtonClass(activeTab === 'overtime_tracker')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <Wallet className={`w-4 h-4 shrink-0 ${activeTab === 'overtime_tracker' ? 'text-amber-400' : 'text-emerald-600'}`} />
+                    <span className="truncate">{currentLang === 'om' ? 'Overtime & Boonasii' : 'Overtime & Bonuses'}</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('school_store')} className={navButtonClass(activeTab === 'school_store')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <ShoppingBag className={`w-4 h-4 shrink-0 ${activeTab === 'school_store' ? 'text-amber-400' : 'text-amber-600'}`} />
+                    <span className="truncate">{currentLang === 'om' ? 'Dukana & Yuunifoormii' : 'School Uniform Store'}</span>
                   </span>
                 </button>
                 <button onClick={() => { setShowDefaulterModal(true); setMobileSidebarOpen(false); }} className={navButtonClass(false)}>
@@ -1111,6 +1261,126 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <span className="flex items-center gap-2 truncate">
                     <Award className="w-4 h-4 shrink-0 text-amber-600" />
                     <span className="truncate">Kaardii Semisteeraa</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('digital_id_cards')} className={navButtonClass(activeTab === 'digital_id_cards')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <CreditCard className={`w-4 h-4 shrink-0 ${activeTab === 'digital_id_cards' ? 'text-amber-400' : 'text-slate-500'}`} />
+                    <span className="truncate">Digital ID &amp; PNG Export</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('bulk_import_export')} className={navButtonClass(activeTab === 'bulk_import_export')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <Upload className={`w-4 h-4 shrink-0 ${activeTab === 'bulk_import_export' ? 'text-amber-400' : 'text-slate-500'}`} />
+                    <span className="truncate">Batch A4 ID &amp; CSV Import</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('master_roster')} className={navButtonClass(activeTab === 'master_roster')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <FileSpreadsheet className={`w-4 h-4 shrink-0 ${activeTab === 'master_roster' ? 'text-amber-400' : 'text-slate-500'}`} />
+                    <span className="truncate">Master Roster &amp; Transcript</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('gate_checkin')} className={navButtonClass(activeTab === 'gate_checkin')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <QrCode className={`w-4 h-4 shrink-0 ${activeTab === 'gate_checkin' ? 'text-amber-400' : 'text-slate-500'}`} />
+                    <span className="truncate">Live Webcam QR Gate</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('ptm_scheduler')} className={navButtonClass(activeTab === 'ptm_scheduler')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <CalendarClock className={`w-4 h-4 shrink-0 ${activeTab === 'ptm_scheduler' ? 'text-amber-400' : 'text-slate-500'}`} />
+                    <span className="truncate">PTM Parent Meetings</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('seat_map')} className={navButtonClass(activeTab === 'seat_map')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <LayoutGrid className={`w-4 h-4 shrink-0 ${activeTab === 'seat_map' ? 'text-amber-400' : 'text-slate-500'}`} />
+                    <span className="truncate">Classroom Seat Map</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('intervention_merits')} className={navButtonClass(activeTab === 'intervention_merits')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <Star className={`w-4 h-4 shrink-0 ${activeTab === 'intervention_merits' ? 'text-amber-400' : 'text-slate-500'}`} />
+                    <span className="truncate">Merit Stars &amp; Risk Radar</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('events_verifier')} className={navButtonClass(activeTab === 'events_verifier')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <CalendarDays className={`w-4 h-4 shrink-0 ${activeTab === 'events_verifier' ? 'text-amber-400' : 'text-slate-500'}`} />
+                    <span className="truncate">Events RSVP &amp; QR Verifier</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('stem_lab')} className={navButtonClass(activeTab === 'stem_lab')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <Atom className={`w-4 h-4 shrink-0 ${activeTab === 'stem_lab' ? 'text-amber-400' : 'text-slate-500'}`} />
+                    <span className="truncate">Virtual STEM Lab</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('lexicon')} className={navButtonClass(activeTab === 'lexicon')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <Languages className={`w-4 h-4 shrink-0 ${activeTab === 'lexicon' ? 'text-amber-400' : 'text-slate-500'}`} />
+                    <span className="truncate">Trilingual Lexicon</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('pickup_pass')} className={navButtonClass(activeTab === 'pickup_pass')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <KeyRound className={`w-4 h-4 shrink-0 ${activeTab === 'pickup_pass' ? 'text-amber-400' : 'text-slate-500'}`} />
+                    <span className="truncate">Child Pickup QR Pass</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('express_pickup')} className={navButtonClass(activeTab === 'express_pickup')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <Car className={`w-4 h-4 shrink-0 ${activeTab === 'express_pickup' ? 'text-amber-400' : 'text-amber-600'}`} />
+                    <span className="truncate">{currentLang === 'om' ? 'Hiriira Fudhannaa Karraa' : 'Express Gate Pickup'}</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('reading_cup')} className={navButtonClass(activeTab === 'reading_cup')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <Trophy className={`w-4 h-4 shrink-0 ${activeTab === 'reading_cup' ? 'text-amber-400' : 'text-amber-600'}`} />
+                    <span className="truncate">{currentLang === 'om' ? 'Waancaa Dubbisaa' : 'Reading House Cup'}</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('academic_advisor')} className={navButtonClass(activeTab === 'academic_advisor')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <Target className={`w-4 h-4 shrink-0 ${activeTab === 'academic_advisor' ? 'text-amber-400' : 'text-sky-600'}`} />
+                    <span className="truncate">{currentLang === 'om' ? 'Gorsaa Barnootaa' : 'Academic Advisor'}</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('clearance_lost_found')} className={navButtonClass(activeTab === 'clearance_lost_found')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <ClipboardCheck className={`w-4 h-4 shrink-0 ${activeTab === 'clearance_lost_found' ? 'text-amber-400' : 'text-emerald-600'}`} />
+                    <span className="truncate">{currentLang === 'om' ? 'Qulqullina & Lost/Found' : 'Clearance & Lost/Found'}</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('field_trips')} className={navButtonClass(activeTab === 'field_trips')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <MapPin className={`w-4 h-4 shrink-0 ${activeTab === 'field_trips' ? 'text-amber-400' : 'text-amber-600'}`} />
+                    <span className="truncate">{currentLang === 'om' ? 'Eeyyama Imalaa (Trip)' : 'Field Trip E-Consent'}</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('obs_cpd')} className={navButtonClass(activeTab === 'obs_cpd')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <ClipboardList className={`w-4 h-4 shrink-0 ${activeTab === 'obs_cpd' ? 'text-amber-400' : 'text-sky-600'}`} />
+                    <span className="truncate">{currentLang === 'om' ? 'Daawwannaa & CPD' : 'Observation & CPD'}</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('omr_scanner')} className={navButtonClass(activeTab === 'omr_scanner')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <ScanLine className={`w-4 h-4 shrink-0 ${activeTab === 'omr_scanner' ? 'text-amber-400' : 'text-slate-500'}`} />
+                    <span className="truncate">Digital OMR Auto-Grader</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('bell_automation')} className={navButtonClass(activeTab === 'bell_automation')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <BellRing className={`w-4 h-4 shrink-0 ${activeTab === 'bell_automation' ? 'text-amber-400' : 'text-slate-500'}`} />
+                    <span className="truncate">Smart Campus Bell</span>
+                  </span>
+                </button>
+                <button onClick={() => selectTab('resource_helpdesk')} className={navButtonClass(activeTab === 'resource_helpdesk')}>
+                  <span className="flex items-center gap-2 truncate">
+                    <Wrench className={`w-4 h-4 shrink-0 ${activeTab === 'resource_helpdesk' ? 'text-amber-400' : 'text-slate-500'}`} />
+                    <span className="truncate">Lab Booking &amp; IT Helpdesk</span>
                   </span>
                 </button>
                 <button onClick={() => { setShowIdCardModal(true); setMobileSidebarOpen(false); }} className={navButtonClass(false)}>
@@ -1230,6 +1500,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           {/* RIGHT MAIN WORKSPACE VIEWPORT */}
           <div className="lg:col-span-9 min-w-0 print:w-full">
+
+        {/* --- CORE TAB 0: CENTRAL ADMIN INBOX & ACTIVITY HUB --- */}
+        {activeTab === 'central_inbox' && (
+          <AdminCentralInboxPanel
+            currentLang={currentLang}
+            currentAdmin={currentAdmin}
+            firebaseIdToken={firebaseIdToken}
+            onPreviewAttachment={setPreviewAttachment}
+            onNotify={showToast}
+          />
+        )}
 
         {/* --- CORE TAB 1: MIRKANEESSA HOGGANSAA (ADMIN APPROVALS HUB) --- */}
         {activeTab === 'approvals' && (
@@ -1458,362 +1739,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <SchoolAssetInventoryView />
         )}
 
-        {/* --- CORE TAB 3: WAYITII / PIRIYOODII DAREE (TIMETABLE GENERATOR) --- */}
+        {/* --- CORE TAB 3: WAYITII / PIRIYOODII DAREE (TIMETABLE BUILDER & CLASH CHECKER) --- */}
         {activeTab === 'class_periods' && (
-          <div className="space-y-6">
-            
-            {/* Header with Grade & Day Filter */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-wrap justify-between items-center gap-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <Clock className="w-5 h-5 text-amber-600" />
-                  <h3 className="font-serif text-lg font-black text-[#0f1e36]">
-                    Qopheessaa Wayitii Daree Barnootaa (Class Timetable Scheduler)
-                  </h3>
-                </div>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  Piriyoodii 1 hanga 6 kutaa KG 1-3 fi Kutaa 1-8 tiif sagantaa barnootaa ofiin qopheessaa.
-                </p>
-              </div>
-
-              {/* Selectors */}
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-bold text-slate-600">Kutaa:</span>
-                  <select
-                    value={selectedTimetableGrade}
-                    onChange={(e) => setSelectedTimetableGrade(e.target.value)}
-                    className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-800 focus:outline-hidden"
-                  >
-                    <option value="KG 1">KG 1</option>
-                    <option value="KG 2">KG 2</option>
-                    <option value="KG 3">KG 3</option>
-                    <option value="Grade 1">Grade 1</option>
-                    <option value="Grade 2">Grade 2</option>
-                    <option value="Grade 3">Grade 3</option>
-                    <option value="Grade 4">Grade 4</option>
-                    <option value="Grade 5">Grade 5</option>
-                    <option value="Grade 6">Grade 6</option>
-                    <option value="Grade 7">Grade 7</option>
-                    <option value="Grade 8">Grade 8</option>
-                  </select>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-bold text-slate-600">Guyyaa:</span>
-                  <select
-                    value={selectedTimetableDay}
-                    onChange={(e) => setSelectedTimetableDay(e.target.value)}
-                    className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-800 focus:outline-hidden"
-                  >
-                    <option value="Wixata">Wixata (Monday)</option>
-                    <option value="Kibxata">Kibxata (Tuesday)</option>
-                    <option value="Roobii">Roobii (Wednesday)</option>
-                    <option value="Kamisa">Kamisa (Thursday)</option>
-                    <option value="Jimaata">Jimaata (Friday)</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              
-              {/* Add Period Form */}
-              <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
-                <div className="flex items-center gap-2 mb-4 pb-3 border-b border-slate-100">
-                  <Plus className="w-5 h-5 text-amber-600" />
-                  <h4 className="font-serif text-base font-bold text-[#0f1e36]">
-                    Wayitii Daree Haaraa Galchi
-                  </h4>
-                </div>
-
-                <form onSubmit={handleAddPeriodSubmit} className="space-y-4">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">Kutaa (Grade)</label>
-                      <select
-                        value={cpGrade}
-                        onChange={(e) => setCpGrade(e.target.value)}
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs focus:outline-hidden font-bold"
-                      >
-                        <option value="Grade 7">Grade 7</option>
-                        <option value="Grade 8">Grade 8</option>
-                        <option value="Grade 6">Grade 6</option>
-                        <option value="Grade 5">Grade 5</option>
-                        <option value="Grade 4">Grade 4</option>
-                        <option value="Grade 3">Grade 3</option>
-                        <option value="Grade 2">Grade 2</option>
-                        <option value="Grade 1">Grade 1</option>
-                        <option value="KG 3">KG 3</option>
-                        <option value="KG 2">KG 2</option>
-                        <option value="KG 1">KG 1</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">Guyyaa (Day)</label>
-                      <select
-                        value={cpDay}
-                        onChange={(e) => setCpDay(e.target.value)}
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs focus:outline-hidden font-bold"
-                      >
-                        <option value="Wixata">Wixata</option>
-                        <option value="Kibxata">Kibxata</option>
-                        <option value="Roobii">Roobii</option>
-                        <option value="Kamisa">Kamisa</option>
-                        <option value="Jimaata">Jimaata</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">Lakk. Wayitii (Period)</label>
-                      <select
-                        value={cpPeriodNum}
-                        onChange={(e) => setCpPeriodNum(parseInt(e.target.value))}
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs focus:outline-hidden font-bold"
-                      >
-                        <option value={1}>Period 1 (08:30 - 09:15)</option>
-                        <option value={2}>Period 2 (09:15 - 10:00)</option>
-                        <option value={3}>Period 3 (10:15 - 11:00)</option>
-                        <option value={4}>Period 4 (11:00 - 11:45)</option>
-                        <option value={5}>Period 5 (01:00 - 01:45)</option>
-                        <option value={6}>Period 6 (01:45 - 02:30)</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">Sa'aatii (Time Range)</label>
-                      <input
-                        type="text"
-                        value={cpTime}
-                        onChange={(e) => setCpTime(e.target.value)}
-                        placeholder="08:30 AM - 09:15 AM"
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono text-slate-800 focus:outline-hidden"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Gosa Barnootaa (Subject Name)</label>
-                    <input
-                      type="text"
-                      required
-                      value={cpSubject}
-                      onChange={(e) => setCpSubject(e.target.value)}
-                      placeholder="e.g. Afaan Oromoo, Mathematics, General Science"
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-800 focus:outline-hidden"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">Barsiisaa (Teacher)</label>
-                      <input
-                        type="text"
-                        value={cpTeacher}
-                        onChange={(e) => setCpTeacher(e.target.value)}
-                        placeholder="e.g. Barsiisaa Chala M."
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs text-slate-800 focus:outline-hidden"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">Kutaa / Daree (Room)</label>
-                      <input
-                        type="text"
-                        value={cpRoom}
-                        onChange={(e) => setCpRoom(e.target.value)}
-                        placeholder="e.g. Room 14 - Block B"
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono text-slate-800 focus:outline-hidden"
-                      />
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="w-full py-2.5 bg-[#0f1e36] hover:bg-[#1a3156] text-white text-xs font-bold rounded-xl shadow-sm transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-                  >
-                    <Plus className="w-4 h-4 text-amber-400" />
-                    <span>Wayitii Daree Galchi (Save Period)</span>
-                  </button>
-                </form>
-              </div>
-
-              {/* Timetable Matrix Display */}
-              <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
-                <div className="flex justify-between items-center mb-6 pb-3 border-b border-slate-100">
-                  <div>
-                    <h4 className="font-serif text-base font-bold text-[#0f1e36]">
-                      Sagantaa Wayitii: {selectedTimetableGrade} ({selectedTimetableDay})
-                    </h4>
-                    <span className="text-xs text-slate-500">Piriyoodota 1 hanga 6 qophaa'an</span>
-                  </div>
-
-                  <span className="px-3 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-300 text-xs font-bold font-mono">
-                    {classPeriods.filter(p => p.gradeLevel.includes(selectedTimetableGrade) && p.dayOfWeek === selectedTimetableDay).length} Periods Scheduled
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {classPeriods
-                    .filter(p => p.gradeLevel.includes(selectedTimetableGrade) && p.dayOfWeek === selectedTimetableDay)
-                    .sort((a, b) => a.periodNumber - b.periodNumber)
-                    .map(p => (
-                      <div 
-                        key={p.id}
-                        className="bg-slate-50 rounded-xl border border-slate-200 p-4 relative group hover:border-amber-400 hover:bg-amber-50/20 transition-all flex flex-col justify-between"
-                      >
-                        <div>
-                          <div className="flex justify-between items-start mb-2">
-                            <span className="px-2.5 py-1 rounded bg-[#0f1e36] text-white text-[10px] font-bold font-mono">
-                              Period {p.periodNumber}
-                            </span>
-                            <span className="text-xs font-mono text-slate-500 font-semibold">{p.periodTime}</span>
-                          </div>
-
-                          <h5 className="font-serif text-sm font-bold text-slate-900 mt-2">{p.subjectName}</h5>
-                          <span className="text-[11px] text-amber-800 font-bold block">{p.subjectCode}</span>
-                        </div>
-
-                        <div className="mt-4 pt-3 border-t border-slate-200 flex justify-between items-center text-xs">
-                          <span className="text-slate-600">Barsiisaa: <strong className="text-slate-800">{p.teacherName}</strong></span>
-                          <span className="font-mono bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700 text-[10px]">{p.roomNumber}</span>
-                        </div>
-
-                        <button
-                          onClick={() => handleDeletePeriod(p.id)}
-                          className="absolute top-2.5 right-2.5 text-slate-300 hover:text-rose-600 p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                          title="Haqi"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                </div>
-
-                {classPeriods.filter(p => p.gradeLevel.includes(selectedTimetableGrade) && p.dayOfWeek === selectedTimetableDay).length === 0 && (
-                  <div className="p-8 text-center text-slate-400 text-xs">
-                    <Clock className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                    <p className="font-bold text-slate-600">Kutaa kanaan guyyaa kanaaf wayitiin hin galmoofne.</p>
-                    <p className="text-[11px] text-slate-400 mt-1">Formii bitaa irra jiru fayyadamuun wayitii daree galchaa.</p>
-                  </div>
-                )}
-              </div>
-
-            </div>
-          </div>
+          <TimetableBuilderPanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            onNotify={showToast}
+          />
         )}
 
         {/* --- TAB CONTENT 1: ACCEPT USERS / ADMISSIONS --- */}
         {activeTab === 'accept_users' && (
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-            <div className="p-5 border-b border-slate-100 flex justify-between items-center">
-              <div>
-                <h3 className="font-serif text-lg font-bold text-[#0f1e36]">
-                  Admissions Application Processing (Guest Registrations)
-                </h3>
-                <p className="text-xs text-slate-500">Approve or schedule assessment for KG 1-3 & Grade 1-8 applicants.</p>
-              </div>
-              <span className="text-xs font-mono font-bold bg-amber-50 text-amber-900 border border-amber-200 px-3 py-1 rounded">
-                Total Applications: {applications.length}
-              </span>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px]">
-                  <tr>
-                    <th className="py-3 px-4 sm:px-6">Tracking ID & Name</th>
-                    <th className="py-3 px-4">Applied Grade</th>
-                    <th className="py-3 px-4">Contact</th>
-                    <th className="py-3 px-4">Date</th>
-                    <th className="py-3 px-4">Current Decision</th>
-                    <th className="py-3 px-4">Change Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {applications.map((app) => (
-                    <tr key={app.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3.5 px-4 sm:px-6">
-                        <div className="font-bold text-slate-900 text-sm">{app.fullName}</div>
-                        <span className="font-mono text-amber-700 font-bold text-[11px]">{app.id}</span>
-                        {(app.documentDataUrl || app.receiptImageDataUrl) && (
-                          <div className="flex flex-wrap gap-1 mt-1">
-                            {app.documentDataUrl && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setPreviewAttachment({
-                                    title: `Student Document · ${app.fullName} (${app.id})`,
-                                    dataUrl: app.documentDataUrl!,
-                                    fileName: app.documentName
-                                  })
-                                }
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[10px] font-bold cursor-pointer"
-                              >
-                                <FileText className="w-3 h-3" />
-                                <span>{pickLang(currentLang, 'Ragaa', 'Doc', 'ሰነድ')}</span>
-                              </button>
-                            )}
-                            {app.receiptImageDataUrl && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setPreviewAttachment({
-                                    title: `Fee Receipt · ${app.fullName} (${app.id})`,
-                                    dataUrl: app.receiptImageDataUrl!,
-                                    fileName: app.receiptFileName
-                                  })
-                                }
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-bold cursor-pointer"
-                              >
-                                <ImageIcon className="w-3 h-3" />
-                                <span>{pickLang(currentLang, 'Nagahee', 'Receipt', 'ደረሰኝ')}</span>
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 font-semibold text-slate-800">
-                        {app.gradeOrSubject}
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-600 font-mono">
-                        <div>{app.phone}</div>
-                        <div className="text-[10px] text-slate-400">{app.email}</div>
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-500 font-mono">
-                        {app.dateSubmitted}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <span className={`px-2.5 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider ${
-                          app.status === 'accepted' ? 'bg-emerald-100 text-emerald-800' :
-                          app.status === 'exam_scheduled' ? 'bg-amber-100 text-amber-800' :
-                          'bg-slate-100 text-slate-800'
-                        }`}>
-                          {app.status}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <select
-                          value={app.status}
-                          onChange={(e) => handleUpdateAppStatus(app.id, e.target.value as ApplicationStatusStage)}
-                          className="px-2 py-1 bg-slate-50 border border-slate-300 rounded font-bold text-slate-800 cursor-pointer"
-                        >
-                          <option value="received">1. Received</option>
-                          <option value="review">2. Under Review</option>
-                          <option value="exam_scheduled">3. Exam Scheduled</option>
-                          <option value="accepted">4. Accepted (Simadhe)</option>
-                          <option value="waitlist">5. Waitlist</option>
-                        </select>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <OnlineAdmissionHubSection
+            currentLang={currentLang}
+            mode="admin"
+            adminName={currentAdmin.name}
+            onAdminNotify={(msg) => {
+              setApplications(getStoredApplications());
+              showToast(msg);
+            }}
+          />
         )}
 
         {/* --- TAB CONTENT 2: VIEW USERS' INFO (ADMIN-ONLY CREDENTIAL VAULT) --- */}
@@ -1868,7 +1813,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 />
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                {(['all', 'admin', 'teacher', 'student', 'parent'] as const).map((r) => (
+                {(['all', 'admin', 'teacher', 'student', 'employee', 'parent'] as const).map((r) => (
                   <button
                     key={r}
                     onClick={() => setUserRoleFilter(r)}
@@ -1941,6 +1886,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </td>
                       <td className="py-3.5 px-4 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          {u.role !== 'parent' && u.role !== 'guest' && (
+                            <button
+                              onClick={() => {
+                                setIdCardHolderId(u.id);
+                                setShowIdCardModal(true);
+                              }}
+                              className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-md text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                              title="Suuraa upload godhi & ID Fuuldura/Duuba qopheessi"
+                            >
+                              <QrCode className="w-3 h-3" />
+                              <span>ID & Photo</span>
+                            </button>
+                          )}
                           {u.role !== 'admin' && (
                             <button
                               onClick={() => {
@@ -2022,9 +1980,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onChange={(e) => setRegRole(e.target.value as any)}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold"
                   >
-                    <option value="student">Student &amp; Admissions Portal 👦</option>
-                    <option value="teacher">Teacher Portal 👩‍🏫</option>
-                    <option value="parent">Parent &amp; Guardian Gateway 👨‍👩‍👧</option>
+                    <option value="student">Student &amp; Admissions Portal</option>
+                    <option value="teacher">Teacher / Faculty Portal</option>
+                    <option value="employee">Staff / Employee (Hojjataa)</option>
+                    <option value="parent">Parent &amp; Guardian Gateway</option>
                   </select>
                 </div>
 
@@ -2061,6 +2020,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <option value="Department of Mathematics">Department of Mathematics (Faculty)</option>
                       <option value="Department of Science & Environment">Department of Science (Faculty)</option>
                       <option value="Department of Afaan Oromoo">Department of Afaan Oromoo (Faculty)</option>
+                      <option value="Administration & Support Staff">Administration &amp; Support Staff</option>
+                      <option value="Finance, Clinic & Campus Transport">Finance, Clinic &amp; Campus Transport</option>
                     </select>
                   </div>
                 )}
@@ -2086,6 +2047,46 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-mono font-bold"
                   />
                 </div>
+              </div>
+
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  {regPhotoUrl ? (
+                    <img
+                      src={regPhotoUrl}
+                      alt="ID Portrait Preview"
+                      className="w-12 h-14 rounded-lg object-cover border border-amber-400"
+                    />
+                  ) : (
+                    <div className="w-12 h-14 rounded-lg bg-slate-200 flex items-center justify-center text-slate-400">
+                      <ImagePlus className="w-5 h-5" />
+                    </div>
+                  )}
+                  <div>
+                    <div className="text-xs font-bold text-slate-800">Suuraa Kaardii Eenyummaa (ID Photo)</div>
+                    <div className="text-[11px] text-slate-500">Barataa ykn Hojjataa haaraaf suuraa upload godhaa (Optional)</div>
+                  </div>
+                </div>
+                <label className="px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg text-xs font-bold text-slate-800 cursor-pointer inline-flex items-center gap-1.5 shrink-0">
+                  <ImagePlus className="w-3.5 h-3.5 text-amber-600" />
+                  <span>{regPhotoUrl ? 'Jijjiiri' : 'Suuraa Upload'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      try {
+                        const { dataUrl } = await readAndCompressUpload(file, 480, 0.82);
+                        setRegPhotoUrl(dataUrl);
+                      } catch {
+                        showToast('Could not read uploaded photo');
+                      }
+                    }}
+                    className="hidden"
+                  />
+                </label>
               </div>
 
               <div className="pt-4 border-t border-slate-100 flex justify-end">
@@ -3143,12 +3144,102 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           />
         )}
 
+        {/* --- TAB CONTENT: SMART GATE EXPRESS PICKUP QUEUE --- */}
+        {activeTab === 'express_pickup' && (
+          <ExpressPickupQueuePanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            actorId={currentAdmin.id}
+            actorName={currentAdmin.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: READING CHALLENGE & HOUSE CUP --- */}
+        {activeTab === 'reading_cup' && (
+          <ReadingChallengeHouseCupPanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            actorId={currentAdmin.id}
+            actorName={currentAdmin.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: TRILINGUAL ACADEMIC ADVISOR --- */}
+        {activeTab === 'academic_advisor' && (
+          <AcademicAdvisorPanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            actorName={currentAdmin.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: TEACHER OVERTIME & ALLOWANCES --- */}
+        {activeTab === 'overtime_tracker' && (
+          <TeacherOvertimeTrackerPanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            actorId={currentAdmin.id}
+            actorName={currentAdmin.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: SCHOOL UNIFORM, BOOKSTORE & SUPPLY STORE --- */}
+        {activeTab === 'school_store' && (
+          <SchoolStorePanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            actorId={currentAdmin.id}
+            actorName={currentAdmin.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: CLEARANCE & LOST AND FOUND --- */}
+        {activeTab === 'clearance_lost_found' && (
+          <ClearanceAndLostFoundPanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            actorId={currentAdmin.id}
+            actorName={currentAdmin.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: FIELD TRIP E-CONSENT --- */}
+        {activeTab === 'field_trips' && (
+          <FieldTripConsentPanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            actorId={currentAdmin.id}
+            actorName={currentAdmin.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: TEACHER OBSERVATION & CPD HUB --- */}
+        {activeTab === 'obs_cpd' && (
+          <TeacherObservationCpdPanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            actorId={currentAdmin.id}
+            actorName={currentAdmin.name}
+            onNotify={showToast}
+          />
+        )}
+
         {/* --- TAB CONTENT: ALL SCHOOL SERVICES DIRECTORY (MASTER HUB) --- */}
         {activeTab === 'all_services' && (() => {
           const allAdminServices: AdminServiceEntry[] = [
+            { id: 'central_inbox', category: 'portals', titleOm: 'Wiirtuu Ergaa & Gaaffilee Hundaa (Central Inbox)', titleEn: 'All User Requests & Messages (Central Admin Inbox)', descOm: 'Ergaa, komii, nagahee, galmee, password, IT & PTM iddoo tokkotti deebisi.', descEn: 'Central inbox for Student, Parent, Teacher & Guest requests with two-way reply.', icon: Inbox, onOpen: () => selectTab('central_inbox') },
             { id: 'approvals', category: 'portals', titleOm: 'Mirkaneessa Kaffaltii & Approvals', titleEn: 'Approvals Hub', descOm: 'Kaffaltii Telebirr/CBE eeggachaa jiran mirkaneessi.', descEn: 'Approve pending student fee receipts.', icon: ShieldCheck, onOpen: () => selectTab('approvals') },
             { id: 'portal_access', category: 'portals', titleOm: 'Hayyama & Passwordii Portaalotaa', titleEn: 'Portal Access & Passwords', descOm: 'Passwordii Teacher, Student, Parent qindeessi.', descEn: 'Manage portal permissions & passwords.', icon: KeyRound, onOpen: () => selectTab('portal_access') },
             { id: 'audit_logs', category: 'portals', titleOm: 'Galmee Nageenyaa, Audit & Reset', titleEn: 'Security Audit Logs & Resets', descOm: 'Audit log Cloud SQL, tarkaanfii & gaaffii password reset.', descEn: 'Inspect audit logs & approve forgot-password resets.', icon: ShieldCheck, onOpen: () => selectTab('audit_logs') },
+            { id: 'digital_id_cards', category: 'portals', titleOm: 'Digital ID Studio (Download PNG)', titleEn: 'Digital ID Card & PNG Studio', descOm: 'Kaardii Student/Teacher suuraa waliin PNGn buufadhu.', descEn: 'Render Student/Teacher IDs & download as PNG.', icon: CreditCard, onOpen: () => selectTab('digital_id_cards') },
+            { id: 'bulk_import_export', category: 'portals', titleOm: 'Batch A4 ID & Galmee CSV/Excel', titleEn: 'Batch A4 ID Sheet & CSV Import/Export', descOm: 'A4 waraqaa tokko irratti kaardii 8 maxxansi & CSV galchi/baasi.', descEn: 'Download 8-up A4 ID PNG sheets and bulk import/export CSV ledgers.', icon: FileSpreadsheet, onOpen: () => selectTab('bulk_import_export') },
             { id: 'view_users', category: 'portals', titleOm: 'Tarree Fayyadamtootaa & ID', titleEn: 'Users & Credentials Vault', descOm: 'Fayyadamtoota, barsiisota, barattoota & maatii.', descEn: 'Inspect and reset user credentials.', icon: Users, onOpen: () => selectTab('view_users') },
             { id: 'register_user', category: 'portals', titleOm: 'Fayyadamaa Haaraa Galmeessi', titleEn: 'Register New User', descOm: 'Akkaawuntii Teacher, Student ykn Parent uumi.', descEn: 'Create new portal accounts directly.', icon: UserPlus, onOpen: () => selectTab('register_user') },
             { id: 'accept_users', category: 'portals', titleOm: 'Iyyannoo Galmee & Sadarkaa', titleEn: 'Pending Admissions & Status', descOm: 'Sadarkaa galmee jijjiiri & beeksisa ergi.', descEn: 'Update applicant stages & dispatch notifications.', icon: FileCheck2, onOpen: () => selectTab('accept_users') },
@@ -3158,15 +3249,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             { id: 'finance_department', category: 'finance', titleOm: 'Kuusaa Herregaa & Audit', titleEn: 'Finance & Audit Sheet', descOm: 'Galii fi baasii mana barumsaa audit godhi.', descEn: 'Income/expense ledger & audit export.', icon: FileSpreadsheet, onOpen: () => selectTab('finance_department') },
             { id: 'bills', category: 'finance', titleOm: 'Waraqaa Kaffaltii (Bills)', titleEn: 'Bills & Invoices Manager', descOm: 'Waraqaa kaffaltii uumi, edit godhi ykn haqi.', descEn: 'Create, edit, and manage student invoices.', icon: DollarSign, onOpen: () => selectTab('bills') },
+            { id: 'scholarship_installments', category: 'finance', titleOm: 'Hir’ina Obbolaa, Iskoolaarshiippii & Marsaa', titleEn: 'Scholarships, Sibling Discounts & Installments', descOm: 'Hir’ina %10-%100 kennuun kaffaltii marsaa 2/3/4/8 qindeessi.', descEn: 'Grant sibling/merit waivers and generate multi-slice installment plans.', icon: Percent, onOpen: () => selectTab('scholarship_installments') },
             { id: 'fee_settings', category: 'finance', titleOm: 'Baniinsa Galmee & Gatii Kutaa', titleEn: 'Admission & Grade Fees', descOm: 'Gatii galmee, ji\'aa fi geejjibaa kutaa kutaan.', descEn: 'Control admissions open/close & fee tiers.', icon: Sliders, onOpen: () => selectTab('fee_settings') },
             { id: 'payment_eav', category: 'finance', titleOm: 'Lakkoofsa Baankii & Kaffaltii', titleEn: 'Banks & Global Payment Info', descOm: 'Lakkoofsa CBE/Telebirr & qajeelfama kaffaltii.', descEn: 'Edit bank accounts, USSD & bursar info.', icon: Landmark, onOpen: () => selectTab('payment_eav') },
             { id: 'payroll', category: 'finance', titleOm: 'Mindaa & Hojjettoota', titleEn: 'Staff Payroll Management', descOm: 'Kaffaltii mindaa hojjettootaa & slip.', descEn: 'Process monthly salaries & payslips.', icon: DollarSign, onOpen: () => setShowPayrollModal(true) },
+            { id: 'overtime_tracker', category: 'finance', titleOm: 'Overtime, Boonasii & Durgoo Barsiisotaa', titleEn: 'Teacher Overtime & Allowance Tracker', descOm: 'Wayitii dabalataa & boonasii mirkaneessuun gara kuusaa baasiitti galchi.', descEn: 'Track overtime, approve bonuses & auto-sync payments to Finance Ledger.', icon: Wallet, onOpen: () => selectTab('overtime_tracker') },
+            { id: 'school_store', category: 'finance', titleOm: 'Dukana Yuunifoormii, Kitaabotaa & Dabtaraa', titleEn: 'School Uniform, Bookstore & Supply Store', descOm: 'Yuunifoormii & kitaaba gurguri; kennaa booda kuusaa herregaa haaromsi.', descEn: 'Uniform/bookstore catalog, orders & automatic Finance Ledger revenue sync.', icon: ShoppingBag, onOpen: () => selectTab('school_store') },
             { id: 'defaulters', category: 'finance', titleOm: 'Liqii & Kaffaltii Saffisaa', titleEn: 'Fee Defaulters & Quick Collect', descOm: 'Hordoffii kaffaltii hafeefi POS saffisaa.', descEn: 'Manage overdue fees & instant receipting.', icon: Zap, onOpen: () => setShowDefaulterModal(true) },
             { id: 'inventory', category: 'finance', titleOm: 'Qabeenya Mana Barumsaa', titleEn: 'Asset & Inventory Registry', descOm: 'Meeshaalee daree, laabii fi waajjiraa.', descEn: 'Track campus equipment and supplies.', icon: Package, onOpen: () => selectTab('inventory') },
 
             { id: 'academic_oversight', category: 'academics', titleOm: 'Karoora, Hojii Manaa & Quiz', titleEn: 'Academic & Quiz Oversight', descOm: 'Karoora barsiisotaa, homework, attendance & quiz.', descEn: 'Lesson plans, homework, quizzes & logs.', icon: ClipboardCheck, onOpen: () => selectTab('academic_oversight') },
+            { id: 'obs_cpd', category: 'academics', titleOm: 'Daawwannaa Daree & Leenjii CPD', titleEn: 'Classroom Observation & Teacher CPD Hub', descOm: 'Madaallii daree rubrikii 4n & sa’aatii leenjii CPD waggaa mirkaneessi.', descEn: '4-rubric walkthrough scoring, teacher acknowledgement & verified CPD hours.', icon: ClipboardList, onOpen: () => selectTab('obs_cpd') },
+            { id: 'academic_advisor', category: 'academics', titleOm: 'Gorsaa Barnootaa Afaan Sadii & Weakness Finder', titleEn: 'Trilingual Academic Advisor & Weakness Finder', descOm: 'Qabxii, argama & homework xiinxaluun karoora fooyya’insaa qopheessi.', descEn: 'Live grade/attendance diagnostics & trilingual parent study plans.', icon: Target, onOpen: () => selectTab('academic_advisor') },
+            { id: 'master_roster', category: 'academics', titleOm: 'Roostera Kutaa & Transcript Jijjiirraa', titleEn: 'Master Roster & Transfer Transcript', descOm: 'Sadarkaa barattootaa kutaa kutaan & Waraqaa Jijjiirraa.', descEn: 'Ranked class marklists & printable leaving transcripts.', icon: GraduationCap, onOpen: () => selectTab('master_roster') },
+            { id: 'seat_map', category: 'academics', titleOm: 'Kaartaa Teessoo Daree & Argama', titleEn: 'Interactive Classroom Seat Map', descOm: 'Teessoo barattootaa qindeessi & tuquun argama qabi.', descEn: 'Visual classroom seating chart with smart pairing & roll call.', icon: LayoutGrid, onOpen: () => selectTab('seat_map') },
+            { id: 'intervention_merits', category: 'academics', titleOm: 'Hordoffii Risqii & Badhaasa Urjii', titleEn: 'Student Intervention Radar & Merits', descOm: 'Qabxii, argama & kaffaltii walitti madaali, badhaasa kenni.', descEn: 'Early-warning risk radar, parent action plans & merit certificates.', icon: Star, onOpen: () => selectTab('intervention_merits') },
+            { id: 'omr_scanner', category: 'academics', titleOm: 'OMR Bubble-Sheet Scanner & Auto-Grader', titleEn: 'Digital OMR Scanner & Auto-Grader', descOm: 'Waraqaa qormaataa OMR CSVn/tuquun sirreessuun gara report cardtti ergi.', descEn: 'Grade bubble sheets, analyze question miss rates & sync to report cards.', icon: ScanLine, onOpen: () => selectTab('omr_scanner') },
             { id: 'add_subject', category: 'academics', titleOm: 'Gosa Barnootaa (Subjects)', titleEn: 'Curriculum Subjects', descOm: 'Gosa barnootaa kutaa KG–8 galmeessi.', descEn: 'Add and assign subjects to teachers.', icon: BookOpen, onOpen: () => selectTab('add_subject') },
-            { id: 'class_periods', category: 'academics', titleOm: 'Wayitii Daree (Timetable)', titleEn: 'Class Timetable Scheduler', descOm: 'Sagantaa piriyoodii 1–6 kutaa hundaa.', descEn: 'Build class schedules Monday–Friday.', icon: Clock, onOpen: () => selectTab('class_periods') },
+            { id: 'class_periods', category: 'academics', titleOm: 'Wayitii Daree & Clash Checker', titleEn: 'Weekly Timetable & Clash Checker', descOm: 'Sagantaa Wiixata–Jimaata Piriyoodii 1–7 & wal-dhabdee.', descEn: 'Monday–Friday timetable grid with double-booking detection.', icon: Clock, onOpen: () => selectTab('class_periods') },
             { id: 'semesters', category: 'academics', titleOm: 'Semisteera & Bara Barnootaa', titleEn: 'Semesters & Terms', descOm: 'Yeroo semisteeraa fi dhaha barnootaa.', descEn: 'View active and upcoming semesters.', icon: Calendar, onOpen: () => selectTab('semesters') },
             { id: 'grading', category: 'academics', titleOm: 'Tooftaa Qabxii (Grading)', titleEn: 'Grading Methods', descOm: 'Ulaagaa dabarsaa fi madaallii qabxii.', descEn: 'Configure grading rules and thresholds.', icon: Award, onOpen: () => selectTab('grading') },
             { id: 'report_card', category: 'academics', titleOm: 'Kaardii Semisteeraa', titleEn: 'Official Report Cards', descOm: 'Kaardii qabxii barattootaa maxxansi.', descEn: 'Generate printable official report cards.', icon: Award, onOpen: () => setShowReportCardModal(true) },
@@ -3176,16 +3276,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             { id: 'grade_broadcast', category: 'academics', titleOm: 'Beeksisa Kutaa (Broadcast)', titleEn: 'Grade-Targeted Broadcasts', descOm: 'Ergaa kutaa filatame qofaaf dabarsi.', descEn: 'Send targeted alerts per grade level.', icon: Megaphone, onOpen: () => selectTab('grade_broadcast') },
 
             { id: 'library', category: 'library_kg', titleOm: 'Mana Kitaabaa & Liqii', titleEn: 'Library & Book Lending', descOm: 'Kitaabota to\'adhu, ergisi & deebisi.', descEn: 'Manage library catalog & student loans.', icon: Library, onOpen: () => selectTab('library') },
+            { id: 'reading_cup', category: 'library_kg', titleOm: 'Dorgommii Dubbisaa & Waancaa Garee', titleEn: 'Reading Challenge & House Cup', descOm: 'Garee Odaa, Chilimo, Burayu & Gibe dorgomsiisi, badhaasa kenni.', descEn: 'House Cup leaderboard, comprehension checks & teacher bonus points.', icon: Trophy, onOpen: () => selectTab('reading_cup') },
             { id: 'ebooks', category: 'library_kg', titleOm: 'Kitaabota Dijitaalaa (E-Library)', titleEn: 'Digital E-Books Reader', descOm: 'Dubbisaa kitaabota dijitaalaa onlaayinii.', descEn: 'Open digital textbooks and readers.', icon: BookOpen, onOpen: () => setShowEBookModal(true) },
             { id: 'kg_studio', category: 'library_kg', titleOm: 'KG 1–3 Learning Studio', titleEn: 'KG 1–3 Learning Studio', descOm: 'Qubee, lakkoofsa & bifa daa\'immanii.', descEn: 'Interactive Qubee, numbers & KG lessons.', icon: Baby, onOpen: () => selectTab('kg_studio') },
             { id: 'kg_milestones', category: 'library_kg', titleOm: 'Guddina Daa\'imman KG 1–3', titleEn: 'KG Early Milestones Hub', descOm: 'Madaallii guddinaa barattoota KG.', descEn: 'Track early-childhood developmental goals.', icon: Baby, onOpen: () => setShowKgModal(true) },
             { id: 'clubs', category: 'library_kg', titleOm: 'Gumiilee Barattootaa', titleEn: 'Student Clubs & Societies', descOm: 'Gumiilee saayinsii, ogbarruu & ispoortii.', descEn: 'Manage clubs, advisors & memberships.', icon: Users, onOpen: () => selectTab('clubs') },
+            { id: 'stem_lab', category: 'library_kg', titleOm: 'Laabii Saayinsii Dijitaalaa (STEM)', titleEn: 'Interactive Virtual STEM Lab', descOm: 'Yaalii Fotosinteesisii, Seera Ohm & Pendulum kallattiin.', descEn: 'Live interactive science, circuit & physics simulations.', icon: Atom, onOpen: () => selectTab('stem_lab') },
+            { id: 'lexicon', category: 'library_kg', titleOm: 'Galmee Jechootaa Afaan Sadii', titleEn: 'Trilingual Lexicon & Flashcards', descOm: 'Afaan Oromoo, Ingilizii fi Amaariffa sagaleedhaan.', descEn: 'Oromoo–English–Amharic curriculum flashcards & audio.', icon: Languages, onOpen: () => selectTab('lexicon') },
 
             { id: 'buses', category: 'safety_transport', titleOm: 'Geejjiba Baasii & Sarara', titleEn: 'Bus Routes & Fleet', descOm: 'Sarara geejjibaa Burayyuu & konkolaachisaa.', descEn: 'Manage bus fleet routes and capacities.', icon: Bus, onOpen: () => selectTab('buses') },
+            { id: 'bus_boarding', category: 'safety_transport', titleOm: 'Yaabbannaa Baasii QR & Beeksisa Maatii', titleEn: 'School Bus QR Boarding & Parent Alerts', descOm: 'Barattoota baasii yaabbatan/bu’an galmeessuun maatiif ergaa ergi.', descEn: 'Log bus boarding/drop-off per stop and dispatch live parent notifications.', icon: UserCheck, onOpen: () => selectTab('bus_boarding') },
             { id: 'bus_gps', category: 'safety_transport', titleOm: 'Hordoffii Baasii Live GPS', titleEn: 'Live Bus GPS Tracker', descOm: 'Bakka konkolaataan jiruu fi ETA ilaali.', descEn: 'Monitor real-time school bus locations.', icon: MapPin, onOpen: () => setShowBusTrackerModal(true) },
+            { id: 'gate_checkin', category: 'safety_transport', titleOm: 'Kaameeraa Karraa Live (QR Gate)', titleEn: 'Live Webcam QR Gate Check-In', descOm: 'QR kaardii kaameeraan dubbisi & attendansii qabi.', descEn: 'Scan student QR IDs live via webcam with late & fee checks.', icon: QrCode, onOpen: () => selectTab('gate_checkin') },
+            { id: 'pickup_pass', category: 'safety_transport', titleOm: 'Hayyama Fudhannaa Daa’imaa QR', titleEn: 'Verified Child Pickup QR Pass', descOm: 'Hayyama maatii QRn mirkaneessuun daa’ima harkaan kenni.', descEn: 'Issue & verify 1-time cryptographic guardian pickup passes.', icon: KeyRound, onOpen: () => selectTab('pickup_pass') },
+            { id: 'express_pickup', category: 'safety_transport', titleOm: 'Hiriira Fudhannaa Karraa Saffisaa', titleEn: 'Smart Gate Express Pickup Queue', descOm: 'Dhufaatii maatii hordofuun barataa daree keessaa ergi & kenni.', descEn: 'Live parent gate arrival queue, class dispatch & handover tracking.', icon: Car, onOpen: () => selectTab('express_pickup') },
             { id: 'qr_gate', category: 'safety_transport', titleOm: 'Kaardii QR & Gate Scanner', titleEn: 'QR ID Cards & Gate Check-In', descOm: 'Kaardii QR barattootaa & hordoffii karraa.', descEn: 'Issue QR IDs and scan campus entry.', icon: QrCode, onOpen: () => setShowIdCardModal(true) },
             { id: 'cafeteria', category: 'safety_transport', titleOm: 'Nyaata Torbanii & Alarjii', titleEn: 'Cafeteria Menu & Allergies', descOm: 'Sagantaa nyaataa fi of-eeggannoo alarjii.', descEn: 'Weekly nutrition menu & medical alerts.', icon: Utensils, onOpen: () => selectTab('cafeteria') },
             { id: 'clinic', category: 'safety_transport', titleOm: 'Kilinika & Naamusa Barattootaa', titleEn: 'Student Clinic & Conduct', descOm: 'Galmee fayyaa fi naamusa barattootaa.', descEn: 'Health visits and behavioral logs.', icon: HeartPulse, onOpen: () => setShowClinicModal(true) },
+            { id: 'bell_automation', category: 'safety_transport', titleOm: 'Bilbila Mooraa & Shift Automation', titleEn: 'Smart Campus Bell & Routine Shift', descOm: 'Sa\'aatii wayitii kallattiin hordofi, Exam Half-Day jijjiiri & sagalee bilbilaa.', descEn: 'Live master clock, harmonic chime, shift profiles & intercom notices.', icon: BellRing, onOpen: () => selectTab('bell_automation') },
+            { id: 'resource_helpdesk', category: 'safety_transport', titleOm: 'Qabsiisa Laabii & IT Helpdesk', titleEn: 'Lab Booking & Campus IT Helpdesk', descOm: 'Laabii kompiitaraa/saayinsii qabadhu & rakkoo IT/pirojektaraa gabaasi.', descEn: 'Conflict-free AV/lab reservations & campus maintenance ticketing.', icon: Wrench, onOpen: () => selectTab('resource_helpdesk') },
+            { id: 'clearance_lost_found', category: 'safety_transport', titleOm: 'Qulqullina Barataa & Lost/Found', titleEn: 'Student Clearance & Lost-and-Found Desk', descOm: 'Qulqullina kutaa 4n xumura waggaa & meeshaa mooraa keessatti argame.', descEn: 'Library/Finance/Lab/Homeroom clearance & campus lost-item desk.', icon: ClipboardCheck, onOpen: () => selectTab('clearance_lost_found') },
+            { id: 'field_trips', category: 'safety_transport', titleOm: 'Eeyyama Imala Barnootaa (E-Consent)', titleEn: 'Digital Field Trip & E-Consent Forms', descOm: 'Imala barnootaa, eeyyama maatii & of-eeggannoo alarjii hordofi.', descEn: 'Excursions linked to buses, parent e-consent signatures & CSV roster.', icon: MapPin, onOpen: () => selectTab('field_trips') },
+
+            { id: 'ptm_scheduler', category: 'comms_cloud', titleOm: 'Marii Maatii & Barsiisaa (PTM)', titleEn: '1-on-1 Parent-Teacher Meetings', descOm: "Sa'aatii marii dhuunfaa qopheessi & to'adhu.", descEn: 'Schedule and oversee 1-on-1 parent-teacher bookings.', icon: CalendarClock, onOpen: () => selectTab('ptm_scheduler') },
+            { id: 'events_verifier', category: 'comms_cloud', titleOm: 'Ayyaana Mooraa & Mirkaneessa QR', titleEn: 'Campus Events RSVP & QR Verifier', descOm: 'Ayyaana barnootaa RSVP & dhugummaa kaardii/nagahee mirkaneessi.', descEn: 'Publish school events with RSVP tracking and verify IDs/receipts via QR.', icon: CalendarDays, onOpen: () => selectTab('events_verifier') },
 
             { id: 'messages', category: 'comms_cloud', titleOm: 'Ergaa Kallattii (Direct Inbox)', titleEn: 'Direct Messaging Box', descOm: 'Barsiisota, maatii & barattoota waliin haasa\'i.', descEn: 'Direct 1-on-1 school inbox.', icon: MessageSquare, onOpen: () => selectTab('messages') },
             { id: 'announcements', category: 'comms_cloud', titleOm: 'Gabatee Oduu & Beeksisa', titleEn: 'Notice Board & Announcements', descOm: 'Beeksisa haaraa maxxansi (push notification).', descEn: 'Post public notices with live notifications.', icon: Bell, onOpen: () => selectTab('announcements') },
@@ -3201,6 +3315,448 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           ];
           return <AdminServicesHubPanel currentLang={currentLang} services={allAdminServices} />;
         })()}
+
+        {/* --- TAB CONTENT: DIGITAL ID CARD STUDIO (DYNAMIC & PNG EXPORT) --- */}
+        {activeTab === 'digital_id_cards' && (() => {
+          const activeRosterCard =
+            studioCards.find((c) => c.holderId === studioSelectedId) || studioCards[0];
+          const filteredStudioCards = studioCards.filter((c) => {
+            const q = studioSearch.trim().toLowerCase();
+            return (
+              !q ||
+              c.fullName.toLowerCase().includes(q) ||
+              c.holderId.toLowerCase().includes(q) ||
+              c.role.toLowerCase().includes(q) ||
+              c.gradeOrDept.toLowerCase().includes(q)
+            );
+          });
+
+          return (
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
+                <div>
+                  <h3 className="font-serif text-lg font-bold text-[#0f1e36]">
+                    Digital ID Card Generator &amp; PNG Exporter
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Select any Student or Teacher/Staff record or enter custom details to preview and download their official ID card as PNG.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setStudioMode('roster')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        studioMode === 'roster'
+                          ? 'bg-[#0f1e36] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      School Roster ({studioCards.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStudioMode('custom')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        studioMode === 'custom'
+                          ? 'bg-[#0f1e36] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Custom Builder
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => selectTab('bulk_import_export')}
+                    className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Batch A4 Print Sheet</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeRosterCard) setIdCardHolderId(activeRosterCard.holderId);
+                      setShowIdCardModal(true);
+                    }}
+                    className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    <span>Open Gate QR Scanner</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                {/* Left Controls: Roster Picker or Custom Inputs */}
+                <div className="lg:col-span-4 space-y-3">
+                  {studioMode === 'roster' ? (
+                    <>
+                      <div className="relative">
+                        <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                        <input
+                          type="text"
+                          value={studioSearch}
+                          onChange={(e) => setStudioSearch(e.target.value)}
+                          placeholder="Search student, teacher, or ID..."
+                          className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-amber-500"
+                        />
+                      </div>
+                      <div className="space-y-1.5 max-h-[420px] overflow-y-auto pr-1">
+                        {filteredStudioCards.map((c) => {
+                          const isSelected = activeRosterCard?.holderId === c.holderId;
+                          return (
+                            <button
+                              type="button"
+                              key={`${c.id}-${c.holderId}`}
+                              onClick={() => setStudioSelectedId(c.holderId)}
+                              className={`w-full text-left p-2.5 rounded-xl border transition cursor-pointer flex items-center justify-between gap-2 ${
+                                isSelected
+                                  ? 'bg-[#0f1e36] text-white border-[#0f1e36]'
+                                  : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-800'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="font-bold text-xs truncate">{c.fullName}</div>
+                                <div
+                                  className={`text-[10px] truncate ${
+                                    isSelected ? 'text-amber-300' : 'text-slate-500'
+                                  }`}
+                                >
+                                  ID: {c.holderId} · {c.role.split('(')[0].trim()} · {c.gradeOrDept}
+                                </div>
+                              </div>
+                              <span
+                                className={`text-[10px] font-bold uppercase shrink-0 ${
+                                  isSelected ? 'text-amber-300' : 'text-slate-500'
+                                }`}
+                              >
+                                {c.cardType}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3 text-xs">
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">Full Name</label>
+                        <input
+                          type="text"
+                          value={customIdName}
+                          onChange={(e) => setCustomIdName(e.target.value)}
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">Card Type</label>
+                          <select
+                            value={customIdKind}
+                            onChange={(e) => {
+                              const nextKind = e.target.value as DigitalIdCardKind;
+                              setCustomIdKind(nextKind);
+                              if (nextKind === 'student') setCustomIdRole('Student');
+                              else if (nextKind === 'teacher') setCustomIdRole('Teacher');
+                              else setCustomIdRole('Staff');
+                            }}
+                            className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg font-semibold"
+                          >
+                            <option value="student">Student</option>
+                            <option value="teacher">Teacher</option>
+                            <option value="staff">Staff / Admin</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">Role Label</label>
+                          <input
+                            type="text"
+                            value={customIdRole}
+                            onChange={(e) => setCustomIdRole(e.target.value)}
+                            className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">ID Number</label>
+                          <input
+                            type="text"
+                            value={customIdNumber}
+                            onChange={(e) => setCustomIdNumber(e.target.value)}
+                            className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">Blood Type</label>
+                          <select
+                            value={customIdBlood}
+                            onChange={(e) => setCustomIdBlood(e.target.value)}
+                            className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg font-bold"
+                          >
+                            {['O+', 'A+', 'B+', 'AB+', 'O-', 'A-', 'B-', 'AB-'].map((b) => (
+                              <option key={b} value={b}>{b}</option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">Grade / Department</label>
+                        <input
+                          type="text"
+                          value={customIdDept}
+                          onChange={(e) => setCustomIdDept(e.target.value)}
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">Emergency Phone</label>
+                        <input
+                          type="text"
+                          value={customIdPhone}
+                          onChange={(e) => setCustomIdPhone(e.target.value)}
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono"
+                        />
+                      </div>
+                      <label className="w-full px-3 py-2 bg-white hover:bg-slate-100 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 cursor-pointer flex items-center justify-center gap-1.5">
+                        <ImagePlus className="w-4 h-4 text-amber-600" />
+                        <span>{customIdPhoto ? 'Change Profile Picture' : 'Upload Profile Picture'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            try {
+                              const { dataUrl } = await readAndCompressUpload(file, 480, 0.82);
+                              setCustomIdPhoto(dataUrl);
+                            } catch {
+                              showToast('Could not read uploaded image.');
+                            }
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                {/* Right Live DigitalIDCard Preview & PNG Exporter */}
+                <div className="lg:col-span-8 bg-slate-50 p-4 sm:p-5 rounded-2xl border border-slate-200">
+                  {studioMode === 'roster' && activeRosterCard ? (
+                    <DigitalIDCard
+                      name={activeRosterCard.fullName}
+                      role={activeRosterCard.role}
+                      profilePicture={activeRosterCard.photoUrl}
+                      idNumber={activeRosterCard.holderId}
+                      departmentOrGrade={activeRosterCard.gradeOrDept}
+                      academicYear={activeRosterCard.academicYear}
+                      bloodType={activeRosterCard.bloodType}
+                      emergencyPhone={activeRosterCard.emergencyPhone}
+                      guardianOrCode={activeRosterCard.parentGuardianName || activeRosterCard.employeeCode}
+                      busRoute={activeRosterCard.busRouteTitle}
+                      barcodeNumber={activeRosterCard.barcodeNumber}
+                      nationalId={activeRosterCard.nationalOrRegionalId}
+                      issueDate={activeRosterCard.issueDate}
+                      expiryDate={activeRosterCard.expiryDate}
+                      status={activeRosterCard.status}
+                      cardType={activeRosterCard.cardType}
+                      onPhotoUpload={async (file) => {
+                        try {
+                          const { dataUrl } = await readAndCompressUpload(file, 480, 0.82);
+                          updateIdCardPhotoAndInfo(
+                            activeRosterCard.holderId,
+                            { photoUrl: dataUrl },
+                            activeRosterCard
+                          );
+                          setStudioCards(getAllSyncedIdCards());
+                          showToast(`Profile picture updated for ${activeRosterCard.fullName}`);
+                        } catch {
+                          showToast('Failed to upload profile picture.');
+                        }
+                      }}
+                    />
+                  ) : (
+                    <DigitalIDCard
+                      name={customIdName || 'Chilimo Member'}
+                      role={customIdRole || 'Student'}
+                      profilePicture={customIdPhoto}
+                      idNumber={customIdNumber || 'CHA-2026-001'}
+                      departmentOrGrade={customIdDept || 'Burayu Campus'}
+                      emergencyPhone={customIdPhone || CHILIMO_INFO.phone}
+                      bloodType={customIdBlood}
+                      cardType={customIdKind}
+                      onPhotoUpload={async (file) => {
+                        try {
+                          const { dataUrl } = await readAndCompressUpload(file, 480, 0.82);
+                          setCustomIdPhoto(dataUrl);
+                        } catch {
+                          showToast('Failed to upload profile picture.');
+                        }
+                      }}
+                    />
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* --- TAB CONTENT: BATCH A4 ID PRINTING & CSV IMPORT/EXPORT --- */}
+        {activeTab === 'bulk_import_export' && (
+          <BulkImportExportPanel
+            currentLang={currentLang}
+            onNotify={showToast}
+            onDataImported={() => {
+              setUsers(getStoredUsers());
+              setStudioCards(getAllSyncedIdCards());
+            }}
+          />
+        )}
+
+        {/* --- TAB CONTENT: MASTER CLASS ROSTER & TRANSFER TRANSCRIPT --- */}
+        {activeTab === 'master_roster' && (
+          <MasterRosterTranscriptPanel
+            currentLang={currentLang}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: LIVE WEBCAM QR GATE CHECK-IN STATION --- */}
+        {activeTab === 'gate_checkin' && (
+          <GateCheckInStationPanel
+            currentLang={currentLang}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: PARENT-TEACHER MEETING (PTM) SCHEDULER --- */}
+        {activeTab === 'ptm_scheduler' && (
+          <PtmAndHomeworkPanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            currentUser={currentAdmin}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: INTERACTIVE CLASSROOM SEAT MAP --- */}
+        {activeTab === 'seat_map' && (
+          <ClassroomSeatMapPanel
+            currentLang={currentLang}
+            viewerName={currentAdmin.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: EARLY-WARNING RADAR & MERIT CERTIFICATES --- */}
+        {activeTab === 'intervention_merits' && (
+          <StudentInterventionAndMeritPanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            viewerName={currentAdmin.name}
+            viewerId={currentAdmin.id}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: CAMPUS EVENTS RSVP & QR VERIFIER --- */}
+        {activeTab === 'events_verifier' && (
+          <CredentialVerifierAndEventsPanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            viewerId={currentAdmin.id}
+            viewerName={currentAdmin.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: VIRTUAL STEM LABORATORY --- */}
+        {activeTab === 'stem_lab' && (
+          <InteractiveStemLabPanel
+            currentLang={currentLang}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: TRILINGUAL STUDY LEXICON & FLASHCARDS --- */}
+        {activeTab === 'lexicon' && (
+          <TrilingualLexiconPanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            viewerName={currentAdmin.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: VERIFIED CHILD PICKUP QR PASS --- */}
+        {activeTab === 'pickup_pass' && (
+          <VisitorPickupPassPanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            viewerName={currentAdmin.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: DIGITAL OMR BUBBLE-SHEET SCANNER --- */}
+        {activeTab === 'omr_scanner' && (
+          <SmartOmrScannerPanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            actorId={currentAdmin.id}
+            actorName={currentAdmin.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: SMART CAMPUS BELL AUTOMATION --- */}
+        {activeTab === 'bell_automation' && (
+          <CampusBellSchedulePanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            actorName={currentAdmin.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: SMART LAB BOOKING & IT HELPDESK --- */}
+        {activeTab === 'resource_helpdesk' && (
+          <CampusResourceHelpdeskPanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            actorId={currentAdmin.id}
+            actorName={currentAdmin.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* --- TAB CONTENT: SCHOLARSHIPS, SIBLING DISCOUNTS & INSTALLMENT PLANS --- */}
+        {activeTab === 'scholarship_installments' && (
+          <TuitionInstallmentScholarshipPanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            actorName={currentAdmin.name}
+            onNotify={(msg) => {
+              setBills(getStoredBills());
+              showToast(msg);
+            }}
+          />
+        )}
+
+        {/* --- TAB CONTENT: SCHOOL BUS QR BOARDING & LIVE MANIFEST --- */}
+        {activeTab === 'bus_boarding' && (
+          <BusBoardingManifestPanel
+            currentLang={currentLang}
+            viewerRole="admin"
+            actorName={currentAdmin.name}
+            onNotify={showToast}
+          />
+        )}
 
         {/* --- TAB CONTENT: BACKUP & CLOUD RECOVERY --- */}
         {activeTab === 'backup_restore' && (
@@ -3253,7 +3809,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
         {/* MODAL: SMART DIGITAL ID CARDS & GATE SCANNER */}
         {showIdCardModal && (
-          <SmartDigitalIdCardModal onClose={() => setShowIdCardModal(false)} />
+          <SmartDigitalIdCardModal
+            defaultHolderId={idCardHolderId}
+            onClose={() => setShowIdCardModal(false)}
+          />
         )}
 
         {/* MODAL: OFFICIAL TERM REPORT CARD */}

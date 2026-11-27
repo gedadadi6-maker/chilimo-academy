@@ -22,9 +22,12 @@ import {
   Printer,
   Sparkles,
   Smartphone,
-  HeartPulse
+  HeartPulse,
+  Paperclip,
+  Download
 } from 'lucide-react';
 import { 
+  AbsenceStreakRecord,
   Language, 
   UserAccount, 
   SubjectItem, 
@@ -34,6 +37,7 @@ import {
 } from '../types';
 import { translations } from '../translations';
 import { 
+  getStoredAbsenceStreaks,
   getStoredSubjects, 
   getStoredAssignments, 
   saveAllAssignments, 
@@ -58,17 +62,38 @@ import { PtaCommunityForumModal } from './PtaCommunityForumModal';
 import { EthioAcademicCalendarModal } from './EthioAcademicCalendarModal';
 import { Campus3DTourModal } from './Campus3DTourModal';
 import { DigitalEBookReaderModal } from './DigitalEBookReaderModal';
+import { TimetableBuilderPanel } from './TimetableBuilderPanel';
+import { PtmAndHomeworkPanel } from './PtmAndHomeworkPanel';
+import { ClassroomSeatMapPanel } from './ClassroomSeatMapPanel';
+import { StudentInterventionAndMeritPanel } from './StudentInterventionAndMeritPanel';
+import { CredentialVerifierAndEventsPanel } from './CredentialVerifierAndEventsPanel';
+import { InteractiveStemLabPanel } from './InteractiveStemLabPanel';
+import { TrilingualLexiconPanel } from './TrilingualLexiconPanel';
+import { SmartOmrScannerPanel } from './SmartOmrScannerPanel';
+import { CampusBellSchedulePanel } from './CampusBellSchedulePanel';
+import { CampusResourceHelpdeskPanel } from './CampusResourceHelpdeskPanel';
+import { StudentGradeBook } from './StudentGradeBook';
+import { readAndCompressUpload } from '../utils/imageUpload';
 import { StaffPayrollManagementModal } from './StaffPayrollManagementModal';
 import { StudentPromotionEngineModal } from './StudentPromotionEngineModal';
 import { ChangePasswordModal } from './ChangePasswordModal';
 import { TeacherLeavePlannerPanel } from './TeacherLeavePlannerPanel';
 import { StudentClubsPanel } from './StudentClubsPanel';
 import { CafeteriaNutritionPanel } from './CafeteriaNutritionPanel';
-import { QrCode, Baby, Compass, DollarSign, GraduationCap, KeyRound, CalendarClock, Utensils } from 'lucide-react';
+import { ExpressPickupQueuePanel } from './ExpressPickupQueuePanel';
+import { ReadingChallengeHouseCupPanel } from './ReadingChallengeHouseCupPanel';
+import { AcademicAdvisorPanel } from './AcademicAdvisorPanel';
+import { TeacherOvertimeTrackerPanel } from './TeacherOvertimeTrackerPanel';
+import { ClearanceAndLostFoundPanel } from './ClearanceAndLostFoundPanel';
+import { FieldTripConsentPanel } from './FieldTripConsentPanel';
+import { TeacherObservationCpdPanel } from './TeacherObservationCpdPanel';
+import { ContactAdminModal } from './ContactAdminModal';
+import { QrCode, Baby, Compass, DollarSign, GraduationCap, KeyRound, CalendarClock, Utensils, LayoutGrid, Star, ShieldCheck, Atom, Languages, ScanLine, BellRing, Wrench, FileSpreadsheet, MessageSquarePlus, Car, Trophy, Target, Wallet, MapPin, ClipboardList } from 'lucide-react';
 
 interface TeacherPortalViewProps {
   currentLang: Language;
   currentTeacher: UserAccount;
+  firebaseIdToken?: string | null;
   onLogout: () => void;
   onBackToHome: () => void;
 }
@@ -76,12 +101,13 @@ interface TeacherPortalViewProps {
 export const TeacherPortalView: React.FC<TeacherPortalViewProps> = ({
   currentLang,
   currentTeacher,
+  firebaseIdToken = null,
   onLogout,
   onBackToHome
 }) => {
   const t = translations[currentLang];
   const [activeTab, setActiveTab] = useState<
-    'add_grades' | 'grade_submissions' | 'daily_attendance' | 'lesson_plans' | 'messages' | 'view_subjects' | 'add_assignment' | 'leave_planner' | 'clubs' | 'cafeteria'
+    'add_grades' | 'gradebook' | 'grade_submissions' | 'daily_attendance' | 'seat_map' | 'intervention_merits' | 'events_verifier' | 'stem_lab' | 'lexicon' | 'omr_scanner' | 'bell_automation' | 'resource_helpdesk' | 'lesson_plans' | 'messages' | 'view_subjects' | 'add_assignment' | 'timetable' | 'ptm_scheduler' | 'leave_planner' | 'clubs' | 'cafeteria' | 'express_pickup' | 'reading_cup' | 'academic_advisor' | 'overtime_tracker' | 'clearance_lost_found' | 'field_trips' | 'obs_cpd'
   >('add_grades');
 
   const [subjects] = useState<SubjectItem[]>(() => {
@@ -156,6 +182,8 @@ export const TeacherPortalView: React.FC<TeacherPortalViewProps> = ({
   const [newAsnTitle, setNewAsnTitle] = useState('');
   const [newAsnDue, setNewAsnDue] = useState('2026-11-20');
   const [newAsnInst, setNewAsnInst] = useState('');
+  const [newAsnFileDataUrl, setNewAsnFileDataUrl] = useState('');
+  const [newAsnFileName, setNewAsnFileName] = useState('');
 
   const [toast, setToast] = useState<string | null>(null);
   const [showSmsModal, setShowSmsModal] = useState<boolean>(false);
@@ -171,6 +199,7 @@ export const TeacherPortalView: React.FC<TeacherPortalViewProps> = ({
   const [showEBookModal, setShowEBookModal] = useState<boolean>(false);
   const [showPayrollModal, setShowPayrollModal] = useState<boolean>(false);
   const [showPromotionModal, setShowPromotionModal] = useState<boolean>(false);
+  const [showContactAdminModal, setShowContactAdminModal] = useState<boolean>(false);
   const [smsTargetStudentId, setSmsTargetStudentId] = useState<string>("151");
 
   const handleSubjectSelection = (nextSubj: string) => {
@@ -224,13 +253,18 @@ export const TeacherPortalView: React.FC<TeacherPortalViewProps> = ({
       dueDate: newAsnDue,
       instructions: newAsnInst || "Complete and submit worksheet in class.",
       status: "assigned",
-      maxPoints: 20
+      maxPoints: 20,
+      attachmentDataUrl: newAsnFileDataUrl || undefined,
+      attachmentName: newAsnFileName || undefined,
+      createdBy: currentTeacher.name
     };
     const updated = [item, ...assignments];
     setAssignments(updated);
     saveAllAssignments(updated);
     setNewAsnTitle('');
     setNewAsnInst('');
+    setNewAsnFileDataUrl('');
+    setNewAsnFileName('');
     setToast("Hojiin manaa qophaa'ee barattootaaf dhiyaateera (Assignment created)!");
     setTimeout(() => setToast(null), 3000);
   };
@@ -254,11 +288,23 @@ export const TeacherPortalView: React.FC<TeacherPortalViewProps> = ({
     setTimeout(() => setToast(null), 3000);
   };
 
+  const [absenceStreaks, setAbsenceStreaks] = useState<AbsenceStreakRecord[]>(() =>
+    getStoredAbsenceStreaks()
+  );
+  const [recentAbsenceAlerts, setRecentAbsenceAlerts] = useState<AbsenceStreakRecord[]>([]);
+
   // Save Daily Attendance
   const handleSaveDailyAttendance = () => {
-    recordClassAttendance('Grade 7', dailyAttendanceList);
-    setToast("Hirmaannaan daree har'aa milkaa'inaan galmeeffameera (Class attendance saved)!");
-    setTimeout(() => setToast(null), 3000);
+    const alerted = recordClassAttendance('Grade 7', dailyAttendanceList);
+    setAbsenceStreaks(getStoredAbsenceStreaks());
+    setRecentAbsenceAlerts(alerted);
+    if (alerted.length > 0) {
+      const names = alerted.map((a) => `${a.studentName} (${a.consecutiveDays}d)`).join(', ');
+      setToast(`Hirmaannaan galmaa'eera! Akeekkachiisi guyyaa 2+ walitti aansuu ergameera: ${names}`);
+    } else {
+      setToast("Hirmaannaan daree har'aa milkaa'inaan galmeeffameera (Class attendance saved)!");
+    }
+    setTimeout(() => setToast(null), 4000);
   };
 
   const handleMarkAllPresent = () => {
@@ -429,6 +475,13 @@ export const TeacherPortalView: React.FC<TeacherPortalViewProps> = ({
               <span>Mindaa 💰</span>
             </button>
             <button
+              onClick={() => setShowContactAdminModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-xs font-black transition cursor-pointer"
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5" />
+              <span>{currentLang === 'om' ? 'Admin Qunnami (Send to Admin)' : 'Contact Admin'}</span>
+            </button>
+            <button
               onClick={() => setShowPasswordModal(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white border border-white/15 rounded-lg text-xs font-semibold transition cursor-pointer"
             >
@@ -456,15 +509,33 @@ export const TeacherPortalView: React.FC<TeacherPortalViewProps> = ({
         <div className="flex flex-wrap gap-2 mb-6 border-b border-slate-200 pb-3">
           {[
             { id: 'add_grades', label: t.tchAddGrades, icon: Award },
+            { id: 'gradebook', label: currentLang === 'om' ? 'GradeBook (Weighted Avg)' : 'Student GradeBook', icon: FileSpreadsheet },
             { id: 'grade_submissions', label: "Hojii Manaa Madaaluu (Grading)", icon: ClipboardCheck },
             { id: 'daily_attendance', label: "Hirmaannaa Daree (Daily Attendance)", icon: Users },
             { id: 'lesson_plans', label: "Karoora Barnootaa (Lesson Plans)", icon: FileText },
             { id: 'messages', label: "Ergaa Maatii & Bulchiinsaa (Messages)", icon: MessageSquare },
             { id: 'view_subjects', label: t.tchViewSubjects, icon: BookOpen },
             { id: 'add_assignment', label: t.tchAddAssignment, icon: Briefcase },
+            { id: 'timetable', label: currentLang === 'om' ? 'Sagantaa Koo (Timetable)' : 'My Timetable', icon: Clock },
+            { id: 'seat_map', label: currentLang === 'om' ? 'Kaartaa Teessoo Daree' : 'Seat Map & Roll Call', icon: LayoutGrid },
+            { id: 'intervention_merits', label: currentLang === 'om' ? 'Badhaasa & Risqii Barataa' : 'Merits & Risk Radar', icon: Star },
+            { id: 'events_verifier', label: currentLang === 'om' ? 'Ayyaana & QR Verifier' : 'Events & QR Verify', icon: ShieldCheck },
+            { id: 'stem_lab', label: currentLang === 'om' ? 'Laabii STEM' : 'Virtual STEM Lab', icon: Atom },
+            { id: 'lexicon', label: currentLang === 'om' ? 'Jechoota Afaan 3' : 'Trilingual Lexicon', icon: Languages },
+            { id: 'omr_scanner', label: currentLang === 'om' ? 'OMR Auto-Grader' : 'OMR Bubble Grader', icon: ScanLine },
+            { id: 'bell_automation', label: currentLang === 'om' ? 'Bilbila Mooraa' : 'Campus Bell', icon: BellRing },
+            { id: 'resource_helpdesk', label: currentLang === 'om' ? 'Laabii & IT Helpdesk' : 'Lab Booking & IT', icon: Wrench },
+            { id: 'ptm_scheduler', label: currentLang === 'om' ? 'Walgahii Maatii (PTM)' : 'PTM Meetings', icon: Calendar },
             { id: 'leave_planner', label: currentLang === 'om' ? 'Hayyama & Bakka Bu’aa' : 'Leave & Substitute', icon: CalendarClock },
             { id: 'clubs', label: currentLang === 'om' ? 'Gumiilee Barattootaa' : 'Student Clubs', icon: Sparkles },
             { id: 'cafeteria', label: currentLang === 'om' ? 'Nyaata & Alarjii' : 'Meal & Allergies', icon: Utensils },
+            { id: 'express_pickup', label: currentLang === 'om' ? 'Hiriira Fudhannaa Karraa' : 'Express Gate Pickup', icon: Car },
+            { id: 'reading_cup', label: currentLang === 'om' ? 'Waancaa Dubbisaa' : 'Reading House Cup', icon: Trophy },
+            { id: 'academic_advisor', label: currentLang === 'om' ? 'Gorsaa Barnootaa' : 'Academic Advisor', icon: Target },
+            { id: 'overtime_tracker', label: currentLang === 'om' ? 'Overtime & Boonasii' : 'Overtime & Allowances', icon: Wallet },
+            { id: 'clearance_lost_found', label: currentLang === 'om' ? 'Qulqullina & Lost/Found' : 'Clearance & Lost/Found', icon: ClipboardCheck },
+            { id: 'field_trips', label: currentLang === 'om' ? 'Imala & E-Consent' : 'Field Trips Roster', icon: MapPin },
+            { id: 'obs_cpd', label: currentLang === 'om' ? 'Daawwannaa & CPD' : 'Observation & CPD', icon: ClipboardList },
           ].map(tab => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -639,8 +710,18 @@ export const TeacherPortalView: React.FC<TeacherPortalViewProps> = ({
                         "{sub.content}"
                       </p>
                       {sub.attachmentName && (
-                        <div className="text-[11px] text-slate-500 flex items-center gap-1 font-mono">
-                          📎 Maxxantuu: <span className="text-amber-800 font-bold">{sub.attachmentName}</span>
+                        <div className="text-[11px] text-slate-500 flex items-center gap-2 font-mono">
+                          <span>Maxxantuu: <span className="text-amber-800 font-bold">{sub.attachmentName}</span></span>
+                          {sub.attachmentDataUrl && (
+                            <a
+                              href={sub.attachmentDataUrl}
+                              download={sub.attachmentName}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 bg-white border border-slate-300 rounded text-[10px] font-bold text-[#0f1e36] hover:bg-slate-100"
+                            >
+                              <Download className="w-3 h-3" />
+                              Download
+                            </a>
+                          )}
                         </div>
                       )}
                       {sub.teacherFeedback && (
@@ -804,6 +885,27 @@ export const TeacherPortalView: React.FC<TeacherPortalViewProps> = ({
               </div>
             </div>
 
+            {/* Consecutive Absence Alert Banner */}
+            {(recentAbsenceAlerts.length > 0 || absenceStreaks.some((s) => s.consecutiveDays >= 2)) && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-rose-900">
+                <div className="flex items-center gap-2 font-bold">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>
+                    Automated Consecutive Absence Alert (2+ Days):{' '}
+                    {(recentAbsenceAlerts.length > 0
+                      ? recentAbsenceAlerts
+                      : absenceStreaks.filter((s) => s.consecutiveDays >= 2)
+                    )
+                      .map((s) => `${s.studentName} (${s.consecutiveDays} days)`)
+                      .join(' · ')}
+                  </span>
+                </div>
+                <span className="font-mono text-[11px] font-bold text-rose-700">
+                  Urgent Parent Notice Dispatched
+                </span>
+              </div>
+            )}
+
             {/* Attendance Roster Table */}
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
@@ -816,10 +918,23 @@ export const TeacherPortalView: React.FC<TeacherPortalViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                  {dailyAttendanceList.map((st, idx) => (
+                  {dailyAttendanceList.map((st, idx) => {
+                    const streak = absenceStreaks.find((a) => a.studentId === st.studentId);
+                    return (
                     <tr key={st.studentId} className="hover:bg-slate-50">
-                      <td className="py-3 font-mono font-bold text-slate-900">{st.studentId}</td>
-                      <td className="py-3 font-bold text-slate-900">{st.studentName}</td>
+                      <td className="py-3 font-mono font-bold text-slate-900 tabular-nums">{st.studentId}</td>
+                      <td className="py-3">
+                        <span className="font-bold text-slate-900">{st.studentName}</span>
+                        {streak && streak.consecutiveDays > 0 && (
+                          <span
+                            className={`ml-2 text-[11px] font-mono font-bold ${
+                              streak.consecutiveDays >= 2 ? 'text-rose-700' : 'text-amber-700'
+                            }`}
+                          >
+                            ({streak.consecutiveDays}d absent streak)
+                          </span>
+                        )}
+                      </td>
                       <td className="py-3">
                         <div className="flex items-center justify-center gap-2">
                           {[
@@ -868,7 +983,8 @@ export const TeacherPortalView: React.FC<TeacherPortalViewProps> = ({
                         </button>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1143,6 +1259,34 @@ export const TeacherPortalView: React.FC<TeacherPortalViewProps> = ({
                     />
                   </div>
 
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Worksheet Attachment (Image or PDF under 300 KB)
+                    </label>
+                    <label className="w-full px-3 py-2 bg-white hover:bg-slate-100 border border-slate-300 rounded text-xs font-bold text-slate-700 cursor-pointer flex items-center justify-center gap-1.5">
+                      <Paperclip className="w-3.5 h-3.5 text-amber-600" />
+                      <span>{newAsnFileName ? `Attached: ${newAsnFileName}` : 'Attach Worksheet File'}</span>
+                      <input
+                        type="file"
+                        accept="image/*,.pdf"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          try {
+                            const { dataUrl, fileName } = await readAndCompressUpload(file);
+                            setNewAsnFileDataUrl(dataUrl);
+                            setNewAsnFileName(fileName);
+                          } catch (err: any) {
+                            setToast(err?.message || 'Could not attach worksheet.');
+                            setTimeout(() => setToast(null), 3500);
+                          }
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+
                   <button
                     type="submit"
                     className="w-full py-2.5 bg-[#0f1e36] text-white text-xs font-bold rounded-lg cursor-pointer hover:bg-slate-800 transition"
@@ -1207,6 +1351,243 @@ export const TeacherPortalView: React.FC<TeacherPortalViewProps> = ({
           <CafeteriaNutritionPanel
             currentLang={currentLang}
             viewerRole="teacher"
+          />
+        )}
+
+        {/* TAB 11: TEACHER WEEKLY TIMETABLE */}
+        {activeTab === 'timetable' && (
+          <TimetableBuilderPanel
+            currentLang={currentLang}
+            viewerRole="teacher"
+            filterTeacherName={currentTeacher.name}
+          />
+        )}
+
+        {/* TAB 12: PARENT-TEACHER MEETING (PTM) SCHEDULER */}
+        {activeTab === 'ptm_scheduler' && (
+          <PtmAndHomeworkPanel
+            currentLang={currentLang}
+            viewerRole="teacher"
+            currentUser={currentTeacher}
+            onNotify={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
+          />
+        )}
+
+        {/* TAB 13: CLASSROOM SEAT MAP & VISUAL ROLL CALL */}
+        {activeTab === 'seat_map' && (
+          <ClassroomSeatMapPanel
+            currentLang={currentLang}
+            viewerName={currentTeacher.name}
+            onNotify={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
+          />
+        )}
+
+        {/* TAB 14: STUDENT MERITS & EARLY-WARNING RADAR */}
+        {activeTab === 'intervention_merits' && (
+          <StudentInterventionAndMeritPanel
+            currentLang={currentLang}
+            viewerRole="teacher"
+            viewerName={currentTeacher.name}
+            viewerId={currentTeacher.id}
+            onNotify={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
+          />
+        )}
+
+        {/* TAB 15: CAMPUS EVENTS RSVP & DOCUMENT VERIFIER */}
+        {activeTab === 'events_verifier' && (
+          <CredentialVerifierAndEventsPanel
+            currentLang={currentLang}
+            viewerRole="teacher"
+            viewerId={currentTeacher.id}
+            viewerName={currentTeacher.name}
+            onNotify={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
+          />
+        )}
+
+        {/* TAB 16: INTERACTIVE VIRTUAL STEM LAB */}
+        {activeTab === 'stem_lab' && (
+          <InteractiveStemLabPanel
+            currentLang={currentLang}
+            onNotify={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
+          />
+        )}
+
+        {/* TAB 17: TRILINGUAL LEXICON & TEACHER FLASHCARD DECKS */}
+        {activeTab === 'lexicon' && (
+          <TrilingualLexiconPanel
+            currentLang={currentLang}
+            viewerRole="teacher"
+            viewerName={currentTeacher.name}
+            onNotify={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
+          />
+        )}
+
+        {/* TAB 18: DIGITAL OMR BUBBLE-SHEET SCANNER */}
+        {activeTab === 'omr_scanner' && (
+          <SmartOmrScannerPanel
+            currentLang={currentLang}
+            viewerRole="teacher"
+            actorId={currentTeacher.id}
+            actorName={currentTeacher.name}
+            onNotify={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
+          />
+        )}
+
+        {/* TAB 19: SMART CAMPUS BELL AUTOMATION */}
+        {activeTab === 'bell_automation' && (
+          <CampusBellSchedulePanel
+            currentLang={currentLang}
+            viewerRole="teacher"
+            actorName={currentTeacher.name}
+            onNotify={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
+          />
+        )}
+
+        {/* TAB 20: LAB BOOKING & CAMPUS IT HELPDESK */}
+        {activeTab === 'resource_helpdesk' && (
+          <CampusResourceHelpdeskPanel
+            currentLang={currentLang}
+            viewerRole="teacher"
+            actorId={currentTeacher.id}
+            actorName={currentTeacher.name}
+            onNotify={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
+          />
+        )}
+
+        {/* TAB 21: WEIGHTED STUDENT GRADEBOOK */}
+        {activeTab === 'gradebook' && (
+          <StudentGradeBook
+            currentLang={currentLang}
+            teacher={currentTeacher}
+            onNotify={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
+          />
+        )}
+
+        {/* TAB 22: SMART GATE EXPRESS PICKUP QUEUE */}
+        {activeTab === 'express_pickup' && (
+          <ExpressPickupQueuePanel
+            currentLang={currentLang}
+            viewerRole="teacher"
+            actorId={currentTeacher.id}
+            actorName={currentTeacher.name}
+            onNotify={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
+          />
+        )}
+
+        {/* TAB 23: READING CHALLENGE & HOUSE CUP */}
+        {activeTab === 'reading_cup' && (
+          <ReadingChallengeHouseCupPanel
+            currentLang={currentLang}
+            viewerRole="teacher"
+            actorId={currentTeacher.id}
+            actorName={currentTeacher.name}
+            onNotify={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
+          />
+        )}
+
+        {/* TAB 24: TRILINGUAL ACADEMIC ADVISOR */}
+        {activeTab === 'academic_advisor' && (
+          <AcademicAdvisorPanel
+            currentLang={currentLang}
+            viewerRole="teacher"
+            actorName={currentTeacher.name}
+            onNotify={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
+          />
+        )}
+
+        {/* TAB 25: TEACHER OVERTIME & ALLOWANCE TRACKER */}
+        {activeTab === 'overtime_tracker' && (
+          <TeacherOvertimeTrackerPanel
+            currentLang={currentLang}
+            viewerRole="teacher"
+            actorId={currentTeacher.id}
+            actorName={currentTeacher.name}
+            actorDepartment={currentTeacher.departmentOrGrade || 'General Science'}
+            onNotify={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
+          />
+        )}
+
+        {/* TAB 26: CLEARANCE & LOST AND FOUND */}
+        {activeTab === 'clearance_lost_found' && (
+          <ClearanceAndLostFoundPanel
+            currentLang={currentLang}
+            viewerRole="teacher"
+            actorId={currentTeacher.id}
+            actorName={currentTeacher.name}
+            onNotify={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
+          />
+        )}
+
+        {/* TAB 27: FIELD TRIPS ROSTER */}
+        {activeTab === 'field_trips' && (
+          <FieldTripConsentPanel
+            currentLang={currentLang}
+            viewerRole="teacher"
+            actorId={currentTeacher.id}
+            actorName={currentTeacher.name}
+            onNotify={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
+          />
+        )}
+
+        {/* TAB 28: OBSERVATION & CPD HUB */}
+        {activeTab === 'obs_cpd' && (
+          <TeacherObservationCpdPanel
+            currentLang={currentLang}
+            viewerRole="teacher"
+            actorId={currentTeacher.id}
+            actorName={currentTeacher.name}
+            onNotify={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
           />
         )}
 
@@ -1314,6 +1695,24 @@ export const TeacherPortalView: React.FC<TeacherPortalViewProps> = ({
           }}
         />
       )}
+
+      {/* Contact Admin Modal (Two-Way + Cloud SQL) */}
+      <ContactAdminModal
+        isOpen={showContactAdminModal}
+        onClose={() => setShowContactAdminModal(false)}
+        currentLang={currentLang}
+        senderRole="teacher"
+        currentUser={currentTeacher}
+        firebaseIdToken={firebaseIdToken}
+        onSubmitted={(req) => {
+          setToast(
+            currentLang === 'om'
+              ? `Ergaan (${req.requestCode}) gara Admin ergameera!`
+              : `Sent to Admin (${req.requestCode})!`
+          );
+          setTimeout(() => setToast(null), 3500);
+        }}
+      />
     </div>
   );
 };

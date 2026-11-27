@@ -54,16 +54,16 @@ export const AboutSection: React.FC<AboutSectionProps> = ({
           <img
             src={getSchoolLogoUrl()}
             alt="Chilimo Academy Crest"
-            className="w-28 h-28 mx-auto object-contain mb-5"
+            className="w-48 h-32 mx-auto object-contain mb-5"
           />
-          <div className="text-xs font-semibold tracking-wide text-amber-700">
+          <div className="text-xs font-semibold tracking-[0.025em] text-amber-700">
             {CHILIMO_INFO.grades} · {CHILIMO_INFO.location}
           </div>
-          <h2 className="font-serif text-3xl sm:text-4xl font-bold text-[#0b172a] mt-2">
+          <h2 className="font-serif text-[clamp(1.85rem,3vw,2.5rem)] leading-[1.12] tracking-[-0.025em] font-bold text-[#0b172a] mt-2">
             {about.title}
           </h2>
-          <p className="text-slate-600 font-serif italic text-base sm:text-lg mt-2">
-            "{about.subtitle}"
+          <p className="text-slate-600 font-serif italic text-lg sm:text-xl tracking-[-0.01em] mt-2.5">
+            &ldquo;{about.subtitle}&rdquo;
           </p>
         </div>
 
@@ -85,7 +85,7 @@ export const AboutSection: React.FC<AboutSectionProps> = ({
             )}
 
             <div>
-              <h3 className="font-serif text-2xl font-bold text-[#0b172a] mb-3">
+              <h3 className="font-serif text-2xl font-bold tracking-[-0.02em] text-[#0b172a] mb-3">
                 {pickLang(
                   currentLang,
                   'Seenaa fi Waadaa Barnootaa Keenya',
@@ -93,12 +93,12 @@ export const AboutSection: React.FC<AboutSectionProps> = ({
                   'ታሪካችን እና የትምህርት ቁርጠኝነታችን'
                 )}
               </h3>
-              <p className="text-slate-600 text-base leading-relaxed">
+              <p className="text-slate-600 text-[15.5px] leading-[1.75]">
                 {about.history}
               </p>
             </div>
 
-            <div className="p-5 rounded-xl bg-[#f8fafc] border border-slate-200 text-slate-800 text-sm leading-relaxed">
+            <div className="p-5 rounded-xl bg-[#f8fafc] border border-slate-200 text-slate-800 text-[14.5px] leading-[1.7]">
               <div className="font-semibold text-[#0b172a] mb-1">
                 {pickLang(currentLang, 'Mul\'ata Barnootaa', 'Educational Vision', 'የትምህርት ራዕይ')}
               </div>

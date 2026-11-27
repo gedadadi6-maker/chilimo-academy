@@ -5,16 +5,21 @@ import { fileURLToPath } from 'url';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import {
   createCloudBackup,
+  getAdminRequestByCode,
   getAllSnapshots,
   getApplicationByTrackingCode,
   getBackupSnapshotById,
   getDbUsers,
   getOrCreateUser,
   getPublicSafeSnapshots,
+  listAdminRequestsBySender,
+  listAllAdminRequestsFromDb,
   listAllApplicationsFromDb,
   listAuditLogs,
   listBackupArchives,
   recordAuditLog,
+  replyToAdminRequestInDb,
+  saveAdminRequestRecord,
   saveApplicationRecord,
   saveFullErpSnapshot,
 } from './src/db/schoolRepo.ts';
@@ -78,6 +83,87 @@ async function startServer() {
     } catch (error: any) {
       console.error('Failed in GET /api/public/applications/:trackingCode:', error);
       res.status(500).json({ error: error.message || 'Failed to look up application' });
+    }
+  });
+
+  // Public / Portal: submit a direct message, complaint, or request to School Admin (Cloud SQL)
+  app.post('/api/public/admin-requests', async (req, res) => {
+    try {
+      const body = req.body;
+      const allowedRoles = new Set(['student', 'parent', 'teacher', 'guest', 'admin', 'employee']);
+      const allowedCategories = new Set([
+        'direct_complaint',
+        'payment_receipt',
+        'new_admission',
+        'password_reset',
+        'it_lab_repair',
+        'ptm_meeting',
+      ]);
+
+      const senderRole = typeof body?.senderRole === 'string' && allowedRoles.has(body.senderRole)
+        ? body.senderRole
+        : 'guest';
+      const senderId = typeof body?.senderId === 'string' && body.senderId.trim()
+        ? body.senderId.trim().slice(0, 64)
+        : 'guest';
+      const senderName = typeof body?.senderName === 'string' ? body.senderName.trim().slice(0, 120) : '';
+      const category = typeof body?.category === 'string' && allowedCategories.has(body.category)
+        ? body.category
+        : 'direct_complaint';
+      const subject = typeof body?.subject === 'string' ? body.subject.trim().slice(0, 180) : '';
+      const message = typeof body?.message === 'string' ? body.message.trim().slice(0, 3000) : '';
+
+      if (!senderName || !subject || !message) {
+        return res.status(400).json({ error: 'Sender name, subject, and message are required.' });
+      }
+
+      const rawDataUrl = typeof body?.attachmentDataUrl === 'string' ? body.attachmentDataUrl.trim() : '';
+      const safeDataUrl =
+        rawDataUrl && /^data:(image\/(png|jpeg|jpg|webp|gif)|application\/pdf);base64,/i.test(rawDataUrl) && rawDataUrl.length < 3_500_000
+          ? rawDataUrl
+          : undefined;
+
+      const rawCode = typeof body?.requestCode === 'string' ? body.requestCode.trim().toUpperCase() : '';
+      const requestCode = /^REQ-[A-Z0-9-]{4,32}$/.test(rawCode)
+        ? rawCode
+        : `REQ-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
+
+      const saved = await saveAdminRequestRecord({
+        requestCode,
+        senderRole,
+        senderId,
+        senderName,
+        senderPhone: typeof body?.senderPhone === 'string' ? body.senderPhone.trim().slice(0, 40) : undefined,
+        senderEmail: typeof body?.senderEmail === 'string' ? body.senderEmail.trim().slice(0, 120) : undefined,
+        category,
+        subject,
+        message,
+        attachmentName: typeof body?.attachmentName === 'string' ? body.attachmentName.trim().slice(0, 160) : undefined,
+        attachmentDataUrl: safeDataUrl,
+      });
+
+      res.status(201).json({ ok: true, request: saved });
+    } catch (error: any) {
+      console.error('Failed in POST /api/public/admin-requests:', error);
+      res.status(500).json({ error: error.message || 'Failed to submit request to Cloud SQL' });
+    }
+  });
+
+  // Public tracking lookup by exact request code (returns status & Admin reply)
+  app.get('/api/public/admin-requests/:requestCode', async (req, res) => {
+    try {
+      const code = String(req.params.requestCode || '').trim().toUpperCase();
+      if (!/^REQ-[A-Z0-9-]{4,32}$/.test(code)) {
+        return res.status(400).json({ error: 'Invalid request tracking code format' });
+      }
+      const found = await getAdminRequestByCode(code);
+      if (!found) {
+        return res.status(404).json({ error: 'Request not found' });
+      }
+      res.json({ ok: true, request: found });
+    } catch (error: any) {
+      console.error('Failed in GET /api/public/admin-requests/:requestCode:', error);
+      res.status(500).json({ error: error.message || 'Failed to look up request' });
     }
   });
 
@@ -321,6 +407,85 @@ async function startServer() {
     } catch (error: any) {
       console.error('Failed in POST /api/erp/audit-logs:', error);
       res.status(500).json({ error: error.message || 'Failed to record audit log' });
+    }
+  });
+
+  // Authenticated user: fetch own submitted requests & admin replies from Cloud SQL
+  app.get('/api/erp/my-admin-requests', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const email = req.user!.email || `${uid}@chilimo.edu.et`;
+      const dbUser = await getOrCreateUser(uid, email, typeof req.user!.name === 'string' ? req.user!.name : undefined);
+      const rows = await listAdminRequestsBySender(dbUser.systemId || dbUser.loginId || uid, dbUser.email);
+      res.json({ ok: true, requests: rows });
+    } catch (error: any) {
+      console.error('Failed in GET /api/erp/my-admin-requests:', error);
+      res.status(500).json({ error: error.message || 'Failed to fetch user requests' });
+    }
+  });
+
+  // Admin: fetch all Central Admin Inbox requests from Cloud SQL
+  app.get('/api/erp/admin-requests', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const email = req.user!.email || `${uid}@chilimo.edu.et`;
+      const dbUser = await getOrCreateUser(uid, email, typeof req.user!.name === 'string' ? req.user!.name : undefined);
+      if (dbUser.role !== 'admin') {
+        return res.status(403).json({ error: 'Forbidden: Administrator access required' });
+      }
+      const rows = await listAllAdminRequestsFromDb();
+      res.json({ ok: true, requests: rows });
+    } catch (error: any) {
+      console.error('Failed in GET /api/erp/admin-requests:', error);
+      res.status(500).json({ error: error.message || 'Failed to fetch central admin inbox' });
+    }
+  });
+
+  // Admin: two-way reply / approve / reject persisted in Cloud SQL + audit log
+  app.post('/api/erp/admin-requests/:requestCode/reply', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const email = req.user!.email || `${uid}@chilimo.edu.et`;
+      const dbUser = await getOrCreateUser(uid, email, typeof req.user!.name === 'string' ? req.user!.name : undefined);
+      if (dbUser.role !== 'admin') {
+        return res.status(403).json({ error: 'Forbidden: Administrator access required' });
+      }
+
+      const code = String(req.params.requestCode || '').trim().toUpperCase();
+      if (!/^REQ-[A-Z0-9-]{4,32}$/.test(code)) {
+        return res.status(400).json({ error: 'Invalid request code' });
+      }
+
+      const allowedStatus = new Set(['replied', 'approved', 'rejected']);
+      const status = typeof req.body?.status === 'string' && allowedStatus.has(req.body.status)
+        ? (req.body.status as 'replied' | 'approved' | 'rejected')
+        : 'replied';
+      const adminReply = typeof req.body?.adminReply === 'string' ? req.body.adminReply.trim().slice(0, 2000) : '';
+      if (!adminReply) {
+        return res.status(400).json({ error: 'Admin reply text is required.' });
+      }
+
+      const updated = await replyToAdminRequestInDb({
+        requestCode: code,
+        status,
+        adminReply,
+        repliedBy: dbUser.name || email,
+      });
+
+      if (!updated) {
+        return res.status(404).json({ error: 'Request not found in Cloud SQL' });
+      }
+
+      await recordAuditLog(
+        dbUser.id,
+        `ADMIN_INBOX_${status.toUpperCase()}`,
+        `${code} -> ${adminReply.slice(0, 120)}`
+      );
+
+      res.json({ ok: true, request: updated });
+    } catch (error: any) {
+      console.error('Failed in POST /api/erp/admin-requests/:requestCode/reply:', error);
+      res.status(500).json({ error: error.message || 'Failed to record admin reply' });
     }
   });
 

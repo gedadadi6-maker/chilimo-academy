@@ -81,11 +81,25 @@ import { ChangePasswordModal } from './ChangePasswordModal';
 import { GateCheckInAlertFeed } from './GateCheckInAlertFeed';
 import { GradeBroadcastFeed } from './GradeBroadcastFeed';
 import { StudentClubsPanel } from './StudentClubsPanel';
-import { QrCode, Compass, KeyRound, Users } from 'lucide-react';
+import { TimetableBuilderPanel } from './TimetableBuilderPanel';
+import { StudentInterventionAndMeritPanel } from './StudentInterventionAndMeritPanel';
+import { CredentialVerifierAndEventsPanel } from './CredentialVerifierAndEventsPanel';
+import { InteractiveStemLabPanel } from './InteractiveStemLabPanel';
+import { TrilingualLexiconPanel } from './TrilingualLexiconPanel';
+import { SmartOmrScannerPanel } from './SmartOmrScannerPanel';
+import { CampusBellSchedulePanel } from './CampusBellSchedulePanel';
+import { ReadingChallengeHouseCupPanel } from './ReadingChallengeHouseCupPanel';
+import { AcademicAdvisorPanel } from './AcademicAdvisorPanel';
+import { SchoolStorePanel } from './SchoolStorePanel';
+import { ClearanceAndLostFoundPanel } from './ClearanceAndLostFoundPanel';
+import { ContactAdminModal } from './ContactAdminModal';
+import { readAndCompressUpload } from '../utils/imageUpload';
+import { QrCode, Compass, KeyRound, Users, Paperclip, Atom, Languages, ScanLine, BellRing, MessageSquarePlus, Trophy, Target, ShoppingBag, ClipboardCheck } from 'lucide-react';
 
 interface StudentPortalViewProps {
   currentLang: Language;
   currentStudent: UserAccount;
+  firebaseIdToken?: string | null;
   onLogout: () => void;
   onBackToHome: () => void;
 }
@@ -102,11 +116,22 @@ export type StudentTab =
   | 'periods'
   | 'buses'
   | 'clubs'
+  | 'merits'
+  | 'events'
+  | 'stem_lab'
+  | 'lexicon'
+  | 'omr_scanner'
+  | 'bell_automation'
+  | 'reading_cup'
+  | 'academic_advisor'
+  | 'school_store'
+  | 'clearance_lost_found'
   | 'notifications';
 
 export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
   currentLang,
   currentStudent,
+  firebaseIdToken = null,
   onLogout,
   onBackToHome
 }) => {
@@ -148,6 +173,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
   const [activeAssignmentToSubmit, setActiveAssignmentToSubmit] = useState<AssignmentItem | null>(null);
   const [submissionText, setSubmissionText] = useState<string>('');
   const [submissionFileName, setSubmissionFileName] = useState<string>('Homework_Grade7_Biqila.pdf');
+  const [submissionFileDataUrl, setSubmissionFileDataUrl] = useState<string>('');
   const [previewBook, setPreviewBook] = useState<LibraryBook | null>(null);
   const [showBusModal, setShowBusModal] = useState<boolean>(false);
   const [showG8Modal, setShowG8Modal] = useState<boolean>(false);
@@ -158,6 +184,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
   const [showPasswordModal, setShowPasswordModal] = useState<boolean>(false);
   const [showTour3DModal, setShowTour3DModal] = useState<boolean>(false);
   const [showEBookModal, setShowEBookModal] = useState<boolean>(false);
+  const [showContactAdminModal, setShowContactAdminModal] = useState<boolean>(false);
   
   // Toast
   const [toast, setToast] = useState<string | null>(null);
@@ -232,6 +259,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
       submittedAt: new Date().toLocaleString(),
       content: submissionText,
       attachmentName: submissionFileName || "Student_Work.pdf",
+      attachmentDataUrl: submissionFileDataUrl || undefined,
       status: 'submitted',
       maxScore: activeAssignmentToSubmit.maxPoints
     };
@@ -241,6 +269,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
     setAssignments(getStoredAssignments());
     setActiveAssignmentToSubmit(null);
     setSubmissionText('');
+    setSubmissionFileDataUrl('');
     showToast(currentLang === 'om' ? "Hojiin manaa barsiisaadhaaf ergameera!" : "Assignment submitted successfully!");
   };
 
@@ -270,6 +299,14 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
             <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-mono text-emerald-800 tabular-nums">
               <span>ID: <strong>{currentStudent.id}</strong> · {currentStudent.name}</span>
             </div>
+
+            <button
+              onClick={() => setShowContactAdminModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0f1e36] hover:bg-slate-800 text-white border border-slate-700 text-xs font-bold rounded-lg transition-colors cursor-pointer"
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5 text-amber-400" />
+              <span>{currentLang === 'om' ? 'Admin Qunnami (Send to Admin)' : 'Contact Admin'}</span>
+            </button>
 
             <button
               onClick={() => setShowPasswordModal(true)}
@@ -512,6 +549,136 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
             >
               <Users className="w-4 h-4 text-amber-400" />
               <span>{currentLang === 'om' ? "Gumiilee" : "Clubs"}</span>
+            </button>
+
+            {/* 12. Merit Stars & Certificates */}
+            <button
+              onClick={() => setActiveTab('merits')}
+              className={`py-2 px-3.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'merits'
+                  ? 'bg-[#0f1e36] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100'
+              }`}
+            >
+              <Star className="w-4 h-4 text-amber-400" />
+              <span>{currentLang === 'om' ? "Urjii & Badhaasa" : "Merit Stars"}</span>
+            </button>
+
+            {/* 13. Events & QR Verify */}
+            <button
+              onClick={() => setActiveTab('events')}
+              className={`py-2 px-3.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'events'
+                  ? 'bg-[#0f1e36] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100'
+              }`}
+            >
+              <Calendar className="w-4 h-4 text-amber-400" />
+              <span>{currentLang === 'om' ? "Ayyaana & QR Verify" : "Events & Verify"}</span>
+            </button>
+
+            {/* 14. Virtual STEM Lab */}
+            <button
+              onClick={() => setActiveTab('stem_lab')}
+              className={`py-2 px-3.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'stem_lab'
+                  ? 'bg-[#0f1e36] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100'
+              }`}
+            >
+              <Atom className="w-4 h-4 text-amber-400" />
+              <span>{currentLang === 'om' ? "Laabii STEM" : "STEM Lab"}</span>
+            </button>
+
+            {/* 15. Trilingual Lexicon */}
+            <button
+              onClick={() => setActiveTab('lexicon')}
+              className={`py-2 px-3.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'lexicon'
+                  ? 'bg-[#0f1e36] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100'
+              }`}
+            >
+              <Languages className="w-4 h-4 text-amber-400" />
+              <span>{currentLang === 'om' ? "Jechoota Afaan 3" : "Lexicon"}</span>
+            </button>
+
+            {/* 16. OMR Self-Practice */}
+            <button
+              onClick={() => setActiveTab('omr_scanner')}
+              className={`py-2 px-3.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'omr_scanner'
+                  ? 'bg-[#0f1e36] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100'
+              }`}
+            >
+              <ScanLine className="w-4 h-4 text-amber-400" />
+              <span>{currentLang === 'om' ? "Shaakala OMR" : "OMR Practice"}</span>
+            </button>
+
+            {/* 17. Live Bell Countdown */}
+            <button
+              onClick={() => setActiveTab('bell_automation')}
+              className={`py-2 px-3.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'bell_automation'
+                  ? 'bg-[#0f1e36] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100'
+              }`}
+            >
+              <BellRing className="w-4 h-4 text-amber-400" />
+              <span>{currentLang === 'om' ? "Bilbila Wayitii" : "School Bell"}</span>
+            </button>
+
+            {/* 18. Reading Challenge & House Cup */}
+            <button
+              onClick={() => setActiveTab('reading_cup')}
+              className={`py-2 px-3.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'reading_cup'
+                  ? 'bg-[#0f1e36] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100'
+              }`}
+            >
+              <Trophy className="w-4 h-4 text-amber-400" />
+              <span>{currentLang === 'om' ? "Waancaa Dubbisaa" : "Reading Cup"}</span>
+            </button>
+
+            {/* 19. Trilingual Academic Advisor */}
+            <button
+              onClick={() => setActiveTab('academic_advisor')}
+              className={`py-2 px-3.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'academic_advisor'
+                  ? 'bg-[#0f1e36] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100'
+              }`}
+            >
+              <Target className="w-4 h-4 text-amber-400" />
+              <span>{currentLang === 'om' ? "Gorsaa Barnootaa" : "Study Advisor"}</span>
+            </button>
+
+            {/* 20. School Store */}
+            <button
+              onClick={() => setActiveTab('school_store')}
+              className={`py-2 px-3.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'school_store'
+                  ? 'bg-[#0f1e36] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100'
+              }`}
+            >
+              <ShoppingBag className="w-4 h-4 text-amber-400" />
+              <span>{currentLang === 'om' ? "Dukana & Kitaaba" : "School Store"}</span>
+            </button>
+
+            {/* 21. Student Clearance & Lost/Found */}
+            <button
+              onClick={() => setActiveTab('clearance_lost_found')}
+              className={`py-2 px-3.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'clearance_lost_found'
+                  ? 'bg-[#0f1e36] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100'
+              }`}
+            >
+              <ClipboardCheck className="w-4 h-4 text-amber-400" />
+              <span>{currentLang === 'om' ? "Qulqullina & Lost/Found" : "Clearance & Lost/Found"}</span>
             </button>
 
             <span className="h-6 w-px bg-slate-200 mx-1"></span>
@@ -1191,6 +1358,19 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
                         <strong>Teacher Instructions:</strong> {asn.instructions}
                       </p>
 
+                      {asn.attachmentDataUrl && asn.attachmentName && (
+                        <div>
+                          <a
+                            href={asn.attachmentDataUrl}
+                            download={asn.attachmentName}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-lg text-[11px] font-bold"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Download Worksheet: {asn.attachmentName}</span>
+                          </a>
+                        </div>
+                      )}
+
                       {/* If student submitted, show preview */}
                       {sub && (
                         <div className="mt-3 p-3 rounded-xl bg-blue-50/50 border border-blue-200 text-xs space-y-1.5">
@@ -1200,9 +1380,21 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
                           </div>
                           <p className="text-slate-700 italic">"{sub.content}"</p>
                           {sub.attachmentName && (
-                            <span className="inline-block text-[10px] font-mono bg-white px-2 py-0.5 rounded border border-blue-200 text-blue-800">
-                              Attached: {sub.attachmentName}
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className="inline-block text-[10px] font-mono bg-white px-2 py-0.5 rounded border border-blue-200 text-blue-800">
+                                Attached: {sub.attachmentName}
+                              </span>
+                              {sub.attachmentDataUrl && (
+                                <a
+                                  href={sub.attachmentDataUrl}
+                                  download={sub.attachmentName}
+                                  className="inline-flex items-center gap-1 text-[10px] font-bold text-[#0f1e36] underline"
+                                >
+                                  <Download className="w-3 h-3" />
+                                  Download
+                                </a>
+                              )}
+                            </div>
                           )}
 
                           {sub.teacherFeedback && (
@@ -1456,7 +1648,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
                     <img 
                       src={getSchoolLogoUrl()} 
                       alt="Chilimo Crest" 
-                      className="w-20 h-20 object-contain bg-white rounded-xl p-1.5 shadow-md"
+                      className="w-24 h-16 object-contain bg-white rounded-xl p-1.5 shadow-md shrink-0"
                     />
                     <div>
                       <h3 className="font-serif text-xl font-black text-amber-400 tracking-tight leading-none">
@@ -1608,54 +1800,14 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
         )}
 
         {/* ======================================================== */}
-        {/* TAB 8: WAYITII / PIRIYOODII DAREE (TIMETABLE)            */}
+        {/* TAB 8: WAYITII / PIRIYOODII DAREE (WEEKLY TIMETABLE)     */}
         {/* ======================================================== */}
         {activeTab === 'periods' && (
-          <div className="space-y-6">
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex flex-wrap justify-between items-center gap-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <Clock className="w-5 h-5 text-amber-600" />
-                  <h3 className="font-serif text-lg font-bold text-[#0f1e36]">
-                    Wayitii Daree Barnootaa (Class Timetable)
-                  </h3>
-                </div>
-                <p className="text-xs text-slate-500 mt-1">
-                  Kutaa 7ffaa (Grade 7 - Section B) • Guyyoota Wixataa hanga Jimaataatti.
-                </p>
-              </div>
-
-              <div className="px-3.5 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold font-mono">
-                Period 1 - 6 • 08:30 AM - 03:00 PM
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {periods.map(p => (
-                <div 
-                  key={p.id}
-                  className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs hover:border-amber-400 transition-all flex flex-col justify-between"
-                >
-                  <div>
-                    <div className="flex justify-between items-center mb-2">
-                      <span className="px-2.5 py-1 rounded-lg bg-[#0f1e36] text-amber-400 text-xs font-mono font-bold">
-                        Period {p.periodNumber} ({p.dayOfWeek})
-                      </span>
-                      <span className="text-xs font-mono text-slate-500 font-semibold">{p.periodTime}</span>
-                    </div>
-
-                    <h4 className="font-serif text-base font-bold text-slate-900 mt-2">{p.subjectName}</h4>
-                    <span className="text-xs text-amber-800 font-bold block mt-0.5">{p.subjectCode}</span>
-                  </div>
-
-                  <div className="mt-4 pt-3 border-t border-slate-100 flex justify-between items-center text-xs">
-                    <span className="text-slate-600 font-medium">Barsiisaa: {p.teacherName}</span>
-                    <span className="font-mono bg-slate-100 px-2 py-0.5 rounded text-slate-700 text-[11px]">{p.roomNumber}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          <TimetableBuilderPanel
+            currentLang={currentLang}
+            viewerRole="student"
+            filterGrade={currentStudent.departmentOrGrade || 'Grade 7'}
+          />
         )}
 
         {/* ======================================================== */}
@@ -1818,6 +1970,117 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
             viewerRole="student"
             studentId={currentStudent.id}
             studentName={currentStudent.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* TAB 12: MERIT STARS & HONOR CERTIFICATE */}
+        {activeTab === 'merits' && (
+          <StudentInterventionAndMeritPanel
+            currentLang={currentLang}
+            viewerRole="student"
+            viewerName={currentStudent.name}
+            viewerId={currentStudent.id}
+            linkedStudentId={currentStudent.id}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* TAB 13: CAMPUS EVENTS RSVP & DOCUMENT QR VERIFIER */}
+        {activeTab === 'events' && (
+          <CredentialVerifierAndEventsPanel
+            currentLang={currentLang}
+            viewerRole="student"
+            viewerId={currentStudent.id}
+            viewerName={currentStudent.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* TAB 14: INTERACTIVE VIRTUAL STEM LAB */}
+        {activeTab === 'stem_lab' && (
+          <InteractiveStemLabPanel
+            currentLang={currentLang}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* TAB 15: TRILINGUAL STUDY LEXICON & FLASHCARDS */}
+        {activeTab === 'lexicon' && (
+          <TrilingualLexiconPanel
+            currentLang={currentLang}
+            viewerRole="student"
+            viewerName={currentStudent.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* TAB 16: OMR SELF-PRACTICE GRADER */}
+        {activeTab === 'omr_scanner' && (
+          <SmartOmrScannerPanel
+            currentLang={currentLang}
+            viewerRole="student"
+            actorId={currentStudent.id}
+            actorName={currentStudent.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* TAB 17: LIVE SCHOOL BELL COUNTDOWN */}
+        {activeTab === 'bell_automation' && (
+          <CampusBellSchedulePanel
+            currentLang={currentLang}
+            viewerRole="student"
+            actorName={currentStudent.name}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* TAB 18: READING CHALLENGE & HOUSE CUP */}
+        {activeTab === 'reading_cup' && (
+          <ReadingChallengeHouseCupPanel
+            currentLang={currentLang}
+            viewerRole="student"
+            actorId={currentStudent.id}
+            actorName={currentStudent.name}
+            studentGrade={currentStudent.departmentOrGrade || 'Grade 7 - Section B'}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* TAB 19: TRILINGUAL ACADEMIC ADVISOR */}
+        {activeTab === 'academic_advisor' && (
+          <AcademicAdvisorPanel
+            currentLang={currentLang}
+            viewerRole="student"
+            actorName={currentStudent.name}
+            defaultStudentId={currentStudent.id}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* TAB 20: SCHOOL STORE */}
+        {activeTab === 'school_store' && (
+          <SchoolStorePanel
+            currentLang={currentLang}
+            viewerRole="student"
+            actorId={currentStudent.id}
+            actorName={currentStudent.name}
+            defaultStudentId={currentStudent.id}
+            defaultStudentName={currentStudent.name}
+            defaultGradeLevel={currentStudent.departmentOrGrade || 'Grade 7 - Section B'}
+            onNotify={showToast}
+          />
+        )}
+
+        {/* TAB 21: CLEARANCE & LOST AND FOUND */}
+        {activeTab === 'clearance_lost_found' && (
+          <ClearanceAndLostFoundPanel
+            currentLang={currentLang}
+            viewerRole="student"
+            actorId={currentStudent.id}
+            actorName={currentStudent.name}
+            defaultStudentId={currentStudent.id}
             onNotify={showToast}
           />
         )}
@@ -2024,9 +2287,30 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Faayilii Dabalataa (Attachment / File Name)
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  Faayilii Hojii Manaa Fe&apos;i (Upload Homework Image or PDF under 300 KB)
+                </label>
+                <label className="w-full px-3 py-2 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 cursor-pointer flex items-center justify-center gap-2">
+                  <Paperclip className="w-3.5 h-3.5 text-amber-600" />
+                  <span>{submissionFileDataUrl ? `Selected File: ${submissionFileName}` : 'Upload Completed Worksheet (Optional)'}</span>
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      try {
+                        const { dataUrl, fileName } = await readAndCompressUpload(file);
+                        setSubmissionFileDataUrl(dataUrl);
+                        setSubmissionFileName(fileName);
+                      } catch (err: any) {
+                        showToast(err?.message || 'File too large or unsupported.');
+                      }
+                    }}
+                    className="hidden"
+                  />
                 </label>
                 <input
                   type="text"
@@ -2196,6 +2480,23 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
           onPasswordChanged={() => showToast(currentLang === 'om' ? 'Jechi icciitii jijjiirameera!' : 'Password updated!')}
         />
       )}
+
+      {/* CONTACT ADMIN MODAL (TWO-WAY + CLOUD SQL) */}
+      <ContactAdminModal
+        isOpen={showContactAdminModal}
+        onClose={() => setShowContactAdminModal(false)}
+        currentLang={currentLang}
+        senderRole="student"
+        currentUser={currentStudent}
+        firebaseIdToken={firebaseIdToken}
+        onSubmitted={(req) =>
+          showToast(
+            currentLang === 'om'
+              ? `Ergaan (${req.requestCode}) gara Admin ergameera!`
+              : `Sent to Admin (${req.requestCode})!`
+          )
+        }
+      />
 
     </div>
   );

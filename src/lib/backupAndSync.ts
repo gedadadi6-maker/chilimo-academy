@@ -37,7 +37,36 @@ import {
   getStoredPaymentInfoSettings,
   getStoredSecurityAuditLogs,
   getStoredPasswordResetRequests,
+  getStoredPtmSlots,
+  getStoredSeatLayouts,
+  getStoredInterventions,
+  getStoredCampusEvents,
+  getStoredLexiconCards,
+  getStoredPickupPasses,
+  getStoredOmrSessions,
+  getStoredBellConfig,
+  getStoredResourceBookings,
+  getStoredHelpdeskTickets,
+  getStoredTeacherGradebooks,
+  getStoredScholarships,
+  getStoredInstallmentPlans,
+  getStoredBusBoardingEvents,
+  getStoredAbsenceStreaks,
+  getStoredDirectAdminRequests,
+  getStoredExpressPickupQueue,
+  getStoredReadingLogs,
+  getStoredAcademicPlans,
+  getStoredTeacherOvertime,
+  getStoredStoreItems,
+  getStoredStoreOrders,
+  getStoredStudentClearances,
+  getStoredLostFoundItems,
+  getStoredFieldTrips,
+  getStoredFieldTripConsents,
+  getStoredTeacherObservations,
+  getStoredTeacherCpdLogs,
 } from '../data/mockData';
+import type { DirectAdminRequest } from '../types';
 
 const EXCLUDED_KEYS = new Set(['cha_session_v2']);
 
@@ -103,6 +132,34 @@ export function collectAllErpData(): Record<string, unknown> {
     getStoredPaymentInfoSettings();
     getStoredSecurityAuditLogs();
     getStoredPasswordResetRequests();
+    getStoredPtmSlots();
+    getStoredSeatLayouts();
+    getStoredInterventions();
+    getStoredCampusEvents();
+    getStoredLexiconCards();
+    getStoredPickupPasses();
+    getStoredOmrSessions();
+    getStoredBellConfig();
+    getStoredResourceBookings();
+    getStoredHelpdeskTickets();
+    getStoredTeacherGradebooks();
+    getStoredScholarships();
+    getStoredInstallmentPlans();
+    getStoredBusBoardingEvents();
+    getStoredAbsenceStreaks();
+    getStoredDirectAdminRequests();
+    getStoredExpressPickupQueue();
+    getStoredReadingLogs();
+    getStoredAcademicPlans();
+    getStoredTeacherOvertime();
+    getStoredStoreItems();
+    getStoredStoreOrders();
+    getStoredStudentClearances();
+    getStoredLostFoundItems();
+    getStoredFieldTrips();
+    getStoredFieldTripConsents();
+    getStoredTeacherObservations();
+    getStoredTeacherCpdLogs();
 
   const modules: Record<string, unknown> = {};
   for (let i = 0; i < localStorage.length; i++) {
@@ -415,4 +472,139 @@ export async function fetchCloudApplications(idToken: string): Promise<CloudAppl
     return [];
   }
 }
+
+export interface CloudAdminRequestRow {
+  id: number;
+  requestCode: string;
+  senderRole: string;
+  senderId: string;
+  senderName: string;
+  senderPhone: string | null;
+  senderEmail: string | null;
+  category: string;
+  subject: string;
+  message: string;
+  attachmentName: string | null;
+  attachmentDataUrl: string | null;
+  status: string;
+  adminReply: string | null;
+  repliedBy: string | null;
+  repliedAt: string | null;
+  createdAt: string;
+}
+
+export function mapCloudAdminRequestToClient(row: CloudAdminRequestRow): DirectAdminRequest {
+  return {
+    id: row.requestCode,
+    requestCode: row.requestCode,
+    senderRole: (row.senderRole as DirectAdminRequest['senderRole']) || 'guest',
+    senderId: row.senderId || 'guest',
+    senderName: row.senderName,
+    senderPhone: row.senderPhone || undefined,
+    senderEmail: row.senderEmail || undefined,
+    category: (row.category as DirectAdminRequest['category']) || 'direct_complaint',
+    subject: row.subject,
+    message: row.message,
+    attachmentName: row.attachmentName || undefined,
+    attachmentDataUrl: row.attachmentDataUrl || undefined,
+    status: (['pending', 'replied', 'approved', 'rejected'].includes(row.status)
+      ? row.status
+      : 'pending') as DirectAdminRequest['status'],
+    adminReply: row.adminReply || undefined,
+    repliedBy: row.repliedBy || undefined,
+    repliedAt: row.repliedAt ? new Date(row.repliedAt).toISOString().slice(0, 16).replace('T', ' ') : undefined,
+    createdAt: row.createdAt ? new Date(row.createdAt).toISOString().slice(0, 16).replace('T', ' ') : '',
+    cloudSynced: true,
+  };
+}
+
+export async function submitAdminRequestToCloud(reqItem: DirectAdminRequest): Promise<boolean> {
+  try {
+    const res = await fetch('/api/public/admin-requests', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requestCode: reqItem.requestCode,
+        senderRole: reqItem.senderRole,
+        senderId: reqItem.senderId,
+        senderName: reqItem.senderName,
+        senderPhone: reqItem.senderPhone,
+        senderEmail: reqItem.senderEmail,
+        category: reqItem.category,
+        subject: reqItem.subject,
+        message: reqItem.message,
+        attachmentName: reqItem.attachmentName,
+        attachmentDataUrl: reqItem.attachmentDataUrl,
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function lookupAdminRequestFromCloud(requestCode: string): Promise<DirectAdminRequest | null> {
+  try {
+    const clean = requestCode.trim().toUpperCase();
+    const res = await fetch(`/api/public/admin-requests/${encodeURIComponent(clean)}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.request ? mapCloudAdminRequestToClient(data.request) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchMyAdminRequestsFromCloud(idToken: string): Promise<DirectAdminRequest[]> {
+  try {
+    const res = await fetch('/api/erp/my-admin-requests', {
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data.requests) ? data.requests.map(mapCloudAdminRequestToClient) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAllAdminRequestsFromCloud(idToken: string): Promise<DirectAdminRequest[]> {
+  try {
+    const res = await fetch('/api/erp/admin-requests', {
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data.requests) ? data.requests.map(mapCloudAdminRequestToClient) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function sendAdminReplyToCloud(params: {
+  idToken: string;
+  requestCode: string;
+  status: 'replied' | 'approved' | 'rejected';
+  adminReply: string;
+}): Promise<DirectAdminRequest | null> {
+  try {
+    const res = await fetch(`/api/erp/admin-requests/${encodeURIComponent(params.requestCode)}/reply`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${params.idToken}`,
+      },
+      body: JSON.stringify({
+        status: params.status,
+        adminReply: params.adminReply,
+      }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.request ? mapCloudAdminRequestToClient(data.request) : null;
+  } catch {
+    return null;
+  }
+}
+
 

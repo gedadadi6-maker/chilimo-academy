@@ -135,13 +135,13 @@ export const HeritageTributeSection: React.FC<HeritageTributeSectionProps> = ({
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         {/* Editorial Header */}
         <div className="max-w-3xl mb-12">
-          <div className="text-xs font-semibold tracking-wide text-amber-300">
+          <div className="text-xs font-semibold tracking-[0.025em] text-amber-300">
             {copy.kicker}
           </div>
-          <h2 className="font-serif text-3xl sm:text-4xl font-bold text-white mt-2 leading-tight [text-wrap:balance]">
+          <h2 className="font-serif text-[clamp(1.85rem,3vw,2.6rem)] leading-[1.12] tracking-[-0.025em] font-bold text-white mt-2">
             {copy.heading}
           </h2>
-          <p className="text-slate-300 mt-3 text-base leading-relaxed">
+          <p className="text-slate-300 mt-3 text-[15.5px] leading-[1.7] tracking-[0.01em]">
             {copy.subtitle}
           </p>
         </div>
@@ -184,10 +184,10 @@ export const HeritageTributeSection: React.FC<HeritageTributeSectionProps> = ({
                   aria-hidden="true"
                 />
                 <div className="absolute bottom-4 left-6 right-6">
-                  <div className="text-xs font-medium text-amber-300 tracking-wide">
+                  <div className="text-xs font-medium text-amber-300 tracking-[0.02em]">
                     {pioneer.eraAndRole[currentLang]}
                   </div>
-                  <h3 className="font-serif text-2xl font-bold text-white mt-0.5">
+                  <h3 className="font-serif text-2xl font-bold tracking-[-0.02em] text-white mt-0.5">
                     {pioneer.name[currentLang]}
                   </h3>
                 </div>
@@ -196,10 +196,10 @@ export const HeritageTributeSection: React.FC<HeritageTributeSectionProps> = ({
               {/* Editorial Message & Legacy Body */}
               <div className="p-6 sm:p-8 flex-1 flex flex-col justify-between space-y-5">
                 <div className="space-y-4">
-                  <blockquote className="font-serif italic text-lg sm:text-xl text-amber-200 leading-relaxed">
+                  <blockquote className="font-serif italic text-lg sm:text-[21px] text-amber-200 leading-[1.52] tracking-[-0.01em]">
                     {pioneer.quote[currentLang]}
                   </blockquote>
-                  <p className="text-slate-300 text-sm sm:text-[15px] leading-relaxed">
+                  <p className="text-slate-300 text-[14.5px] sm:text-[15px] leading-[1.72] tracking-[0.01em]">
                     {pioneer.legacyParagraph[currentLang]}
                   </p>
                 </div>

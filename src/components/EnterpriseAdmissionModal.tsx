@@ -81,7 +81,7 @@ export const EnterpriseAdmissionModal: React.FC<EnterpriseAdmissionModalProps> =
     bloodGroup: 'Select',
     nationalIdAadhaar: '',
     pinCode: '1000',
-    photoUrl: '/assets/aistudio/Chilimo_Academy_Crest_Emblem__1__1e3fdd6e.png',
+    photoUrl: getSchoolLogoUrl(),
     classApplied: 'Grade 7',
     section: 'A',
     status: 'Active',

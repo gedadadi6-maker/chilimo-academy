@@ -30,6 +30,7 @@ export type AppView =
   | 'student_dashboard' 
   | 'parent_dashboard' 
   | 'kg_hub'
+  | 'public_verifier'
   | 'about';
 
 export type ApplicationStatusStage = 
@@ -60,6 +61,9 @@ export interface ApplicationRecord {
   documentName?: string;
   receiptImageDataUrl?: string;
   receiptFileName?: string;
+  dateOfBirth?: string;
+  parentName?: string;
+  previousSchool?: string;
 }
 
 export interface SubjectItem {
@@ -192,6 +196,9 @@ export interface AssignmentItem {
   instructions: string;
   status: 'assigned' | 'submitted' | 'graded';
   maxPoints: number;
+  attachmentDataUrl?: string;
+  attachmentName?: string;
+  createdBy?: string;
 }
 
 export interface LibraryBook {
@@ -226,6 +233,7 @@ export interface StudentAssignmentSubmission {
   submittedAt: string;
   content: string;
   attachmentName?: string;
+  attachmentDataUrl?: string;
   status: 'submitted' | 'graded';
   score?: number;
   maxScore: number;
@@ -411,6 +419,7 @@ export interface SmartDigitalIdCard {
   status: 'valid' | 'revoked' | 'expired';
   photoUrl: string;
   nationalOrRegionalId?: string;
+  employeeCode?: string;
 }
 
 export interface GateScanLog {
@@ -581,7 +590,7 @@ export interface Campus3DHotspot {
   id: string;
   nameOromo: string;
   nameEnglish: string;
-  category: 'gate' | 'academic' | 'lab' | 'library' | 'sports' | 'bus';
+  category: 'gate' | 'academic' | 'lab' | 'library' | 'sports' | 'bus' | 'admin' | 'kg' | 'cafeteria' | 'auditorium';
   cameraPosition: [number, number, number];
   cameraTarget: [number, number, number];
   description: string;
@@ -650,6 +659,9 @@ export interface StaffEmployeeRecord {
   positionAllowance: number;
   overtimeOrBonus: number;
   status: 'active' | 'on_leave' | 'terminated';
+  photoUrl?: string;
+  bloodType?: string;
+  nationalOrRegionalId?: string;
 }
 
 export interface StaffPayrollSlip {
@@ -931,7 +943,7 @@ export interface TeacherLeaveRequest {
   submittedAt: string;
 }
 
-export type NotificationEventType = 'admission_status' | 'notice_board';
+export type NotificationEventType = 'admission_status' | 'notice_board' | 'admin_reply' | 'admin_inbox';
 
 export interface AppNotification {
   id: string;
@@ -941,6 +953,8 @@ export interface AppNotification {
   createdAt: string;
   priority: 'normal' | 'urgent';
   targetAudience: 'all' | 'students' | 'teachers' | 'parents' | 'admin';
+  targetUserId?: string;
+  relatedRequestId?: string;
   relatedApplicationId?: string;
   relatedApplicantName?: string;
   previousStatus?: ApplicationStatusStage;
@@ -981,3 +995,527 @@ export interface PasswordResetRequest {
   resolvedBy?: string;
   resolvedAt?: string;
 }
+
+export interface ParentTeacherMeetingSlot {
+  id: string;
+  teacherId: string;
+  teacherName: string;
+  subjectOrDept: string;
+  meetingDate: string;
+  timeSlot: string;
+  mode: 'In-Person (Burayu Campus)' | 'Phone / Video Call';
+  roomOrLocation: string;
+  status: 'available' | 'booked' | 'completed' | 'cancelled';
+  bookedByParentId?: string;
+  bookedByParentName?: string;
+  bookedByParentPhone?: string;
+  studentId?: string;
+  studentName?: string;
+  topicNote?: string;
+  teacherSummary?: string;
+}
+
+export interface ClassroomSeatAssignment {
+  seatIndex: number; // 0-based index in row-major order
+  studentId: string;
+  studentName: string;
+  attendanceToday?: 'present' | 'late' | 'absent' | 'permission';
+}
+
+export interface ClassroomSeatLayout {
+  gradeLevel: string; // e.g., "Grade 7"
+  roomName: string;
+  rows: number;
+  cols: number;
+  updatedAt: string;
+  updatedBy: string;
+  seats: ClassroomSeatAssignment[];
+}
+
+export interface StudentInterventionRecord {
+  id: string;
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  signalCategory: 'academic' | 'attendance' | 'conduct' | 'fee_support' | 'honors_track';
+  severity: 'support_needed' | 'monitor' | 'commendation';
+  actionPlan: string;
+  assignedBy: string;
+  createdAt: string;
+  status: 'open' | 'in_progress' | 'resolved';
+  parentNotified: boolean;
+  resolutionNote?: string;
+}
+
+export interface CampusEventRsvp {
+  userId: string;
+  userName: string;
+  role: UserRole;
+  attendanceMode: 'attending' | 'participant' | 'parent_volunteer';
+  registeredAt: string;
+}
+
+export interface CampusEventItem {
+  id: string;
+  title: string;
+  titleOm: string;
+  category: 'science_fair' | 'cultural_day' | 'sports_cup' | 'parent_forum' | 'exam_prep';
+  eventDate: string;
+  timeRange: string;
+  venue: string;
+  targetGrades: string;
+  organizer: string;
+  description: string;
+  rsvps: CampusEventRsvp[];
+}
+
+export interface StudyLexiconCard {
+  id: string;
+  gradeLevel: string;
+  subject: string;
+  termOm: string;
+  termEn: string;
+  termAm: string;
+  pronunciationHint: string;
+  exampleSentenceOm: string;
+  createdBy: string;
+}
+
+export interface StudentPickupPass {
+  id: string;
+  passCode: string;
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  authorizedPersonName: string;
+  relationship: string;
+  authorizedPhone: string;
+  reason: string;
+  validDate: string;
+  status: 'active' | 'used' | 'cancelled';
+  issuedByName: string;
+  createdAt: string;
+  verifiedByGuard?: string;
+  verifiedAt?: string;
+}
+
+export type OmrOption = 'A' | 'B' | 'C' | 'D';
+
+export interface OmrGradedSheet {
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  answers: OmrOption[];
+  correctCount: number;
+  totalQuestions: number;
+  scaledScore: number;
+  maxScaleScore: number;
+  percentage: number;
+  gradedAt: string;
+}
+
+export interface OmrExamSession {
+  id: string;
+  title: string;
+  subjectName: string;
+  subjectCode: string;
+  gradeLevel: string;
+  assessmentBucket: 'quiz' | 'midterm';
+  maxScaleScore: number;
+  answerKey: OmrOption[];
+  createdBy: string;
+  createdAt: string;
+  pushedToReportCards: boolean;
+  sheets: OmrGradedSheet[];
+}
+
+export type CampusShiftProfile = 'regular' | 'exam_half_day' | 'assembly_short';
+
+export interface CampusBellSlot {
+  id: string;
+  labelOm: string;
+  labelEn: string;
+  startTime: string; // "HH:MM" 24h
+  endTime: string;   // "HH:MM" 24h
+  kind: 'assembly' | 'class' | 'break' | 'dismissal';
+}
+
+export interface CampusBellConfig {
+  activeProfile: CampusShiftProfile;
+  autoChimeEnabled: boolean;
+  activeDirectiveTitle: string;
+  activeDirectiveMessage: string;
+  directiveSeverity: 'normal' | 'urgent';
+  updatedBy: string;
+  updatedAt: string;
+  schedules: Record<CampusShiftProfile, CampusBellSlot[]>;
+}
+
+export interface CampusResourceBooking {
+  id: string;
+  resourceName: string;
+  resourceCategory: 'lab' | 'av_tech' | 'hall';
+  bookingDate: string;
+  periodNumber: number;
+  gradeLevel: string;
+  purpose: string;
+  bookedById: string;
+  bookedByName: string;
+  status: 'confirmed' | 'cancelled';
+  createdAt: string;
+}
+
+export interface CampusHelpdeskTicket {
+  id: string;
+  title: string;
+  category: 'projector_av' | 'wifi_network' | 'computer_lab' | 'classroom_facility' | 'printer_office';
+  location: string;
+  priority: 'normal' | 'high' | 'critical';
+  description: string;
+  reportedById: string;
+  reportedByName: string;
+  status: 'open' | 'in_progress' | 'resolved';
+  assignedTechnician?: string;
+  resolutionNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GradeBookItemColumn {
+  id: string;
+  title: string;
+  category: 'assignment' | 'exam';
+  maxScore: number;
+  weight: number;
+  dateRecorded: string;
+}
+
+export interface GradeBookSubjectSheet {
+  id: string; // e.g., "GB-SCI-7"
+  subjectCode: string;
+  subjectName: string;
+  gradeLevel: string;
+  assignmentCategoryWeight: number; // percentage e.g. 40
+  examCategoryWeight: number;       // percentage e.g. 60
+  columns: GradeBookItemColumn[];
+  scores: Record<string, Record<string, number>>; // studentId -> columnId -> numeric score
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface TuitionScholarshipGrant {
+  id: string;
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  grantType: 'sibling_discount' | 'merit_scholarship' | 'need_based' | 'staff_child';
+  discountPercent: number;
+  reason: string;
+  status: 'active' | 'revoked';
+  approvedBy: string;
+  createdAt: string;
+}
+
+export interface InstallmentSlice {
+  sliceNumber: number;
+  label: string;
+  dueDate: string;
+  amountEtb: number;
+  status: 'pending' | 'paid';
+  paidDate?: string;
+}
+
+export interface TuitionInstallmentPlan {
+  id: string;
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  planTitle: string;
+  grossAnnualEtb: number;
+  discountPercent: number;
+  netPayableEtb: number;
+  slices: InstallmentSlice[];
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface BusBoardingEvent {
+  id: string;
+  busId: string;
+  routeTitle: string;
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  direction: 'morning_pickup' | 'afternoon_dropoff';
+  boardingStatus: 'boarded' | 'dropped_off' | 'absent';
+  stopName: string;
+  timestamp: string;
+  recordedBy: string;
+}
+
+export interface AbsenceStreakRecord {
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  consecutiveDays: number;
+  lastAbsentDate: string;
+  lastAlertTriggeredAt?: string;
+}
+
+export type AdminRequestCategory =
+  | 'direct_complaint'
+  | 'payment_receipt'
+  | 'new_admission'
+  | 'password_reset'
+  | 'it_lab_repair'
+  | 'ptm_meeting';
+
+export type AdminRequestStatus = 'pending' | 'replied' | 'approved' | 'rejected';
+
+export interface DirectAdminRequest {
+  id: string;
+  requestCode: string;
+  senderRole: UserRole | 'guest';
+  senderId: string;
+  senderName: string;
+  senderPhone?: string;
+  senderEmail?: string;
+  category: AdminRequestCategory;
+  subject: string;
+  message: string;
+  attachmentName?: string;
+  attachmentDataUrl?: string;
+  status: AdminRequestStatus;
+  adminReply?: string;
+  repliedBy?: string;
+  repliedAt?: string;
+  createdAt: string;
+  cloudSynced?: boolean;
+}
+
+export interface UnifiedAdminInboxItem {
+  id: string;
+  sourceKind:
+    | 'direct_request'
+    | 'bill_payment'
+    | 'admission_app'
+    | 'password_reset'
+    | 'helpdesk_ticket'
+    | 'ptm_slot'
+    | 'direct_message';
+  category: AdminRequestCategory;
+  senderRole: UserRole | 'guest';
+  senderId: string;
+  senderName: string;
+  senderPhone?: string;
+  subject: string;
+  message: string;
+  status: 'pending' | 'replied' | 'approved' | 'rejected';
+  createdAt: string;
+  attachmentName?: string;
+  attachmentDataUrl?: string;
+  adminReply?: string;
+  repliedBy?: string;
+  repliedAt?: string;
+  rawRefId: string;
+  amountEtb?: number;
+  cloudSynced?: boolean;
+}
+
+export interface ExpressPickupRequest {
+  id: string;
+  queueTicket: string;
+  parentId: string;
+  parentName: string;
+  parentPhone: string;
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  arrivalMode: 'car' | 'bajaj' | 'walk_in';
+  gateZone: 'Main Gate A' | 'KG Gate B';
+  etaMinutes: number;
+  note?: string;
+  status: 'arrived' | 'dispatched_from_class' | 'handed_over';
+  createdAt: string;
+  updatedAt: string;
+  dispatchedBy?: string;
+  handedOverBy?: string;
+}
+
+export type ChilimoHouseName = 'Odaa' | 'Chilimo' | 'Burayu' | 'Gibe';
+
+export interface ReadingChallengeLog {
+  id: string;
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  house: ChilimoHouseName;
+  bookTitle: string;
+  bookCategory: string;
+  pagesRead: number;
+  quizScorePercent: number;
+  pointsAwarded: number;
+  loggedAt: string;
+  verifiedByTeacher?: boolean;
+  teacherNote?: string;
+}
+
+export interface AcademicStudyActionPlan {
+  id: string;
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  focusSubject: string;
+  currentScore: number;
+  targetScore: number;
+  routineOm: string;
+  routineEn: string;
+  routineAm: string;
+  createdBy: string;
+  createdAt: string;
+  parentAcknowledged?: boolean;
+  acknowledgedAt?: string;
+}
+
+export interface TeacherOvertimeEntry {
+  id: string;
+  teacherId: string;
+  teacherName: string;
+  department: string;
+  entryType:
+    | 'overtime_period'
+    | 'club_advisor'
+    | 'exam_prep_duty'
+    | 'transport_escort'
+    | 'merit_bonus';
+  hoursOrSessions: number;
+  rateEtb: number;
+  totalEtb: number;
+  monthLabel: string;
+  notes: string;
+  status: 'pending' | 'approved' | 'paid';
+  recordedBy: string;
+  approvedBy?: string;
+  createdAt: string;
+}
+
+export interface SchoolStoreItem {
+  id: string;
+  sku: string;
+  nameOm: string;
+  nameEn: string;
+  category: 'Uniform' | 'Bookstore' | 'Stationery' | 'Sports';
+  priceEtb: number;
+  stockCount: number;
+  sizesAvailable: string[];
+}
+
+export interface SchoolStoreOrder {
+  id: string;
+  buyerId: string;
+  buyerName: string;
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  itemId: string;
+  itemName: string;
+  sizeOrVariant: string;
+  quantity: number;
+  totalEtb: number;
+  paymentMethod: 'Telebirr' | 'CBE' | 'Cash';
+  paymentRef?: string;
+  status: 'pending' | 'ready_for_pickup' | 'delivered';
+  orderedAt: string;
+  handledBy?: string;
+}
+
+export interface StudentClearanceRecord {
+  id: string;
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  academicYear: string;
+  libraryCleared: boolean;
+  financeCleared: boolean;
+  labSportsCleared: boolean;
+  homeroomCleared: boolean;
+  remarks: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface LostFoundItem {
+  id: string;
+  itemName: string;
+  category: 'Uniform' | 'Electronics' | 'Books & ID' | 'Bottle / Lunchbox' | 'Other';
+  locationFound: string;
+  dateFound: string;
+  description: string;
+  photoDataUrl?: string;
+  status: 'unclaimed' | 'claim_requested' | 'returned';
+  claimedById?: string;
+  claimedByName?: string;
+  postedBy: string;
+}
+
+export interface FieldTripEvent {
+  id: string;
+  title: string;
+  destination: string;
+  targetGrades: string;
+  tripDate: string;
+  departureTime: string;
+  returnTime: string;
+  busAssigned: string;
+  leadTeacher: string;
+  feeEtb: number;
+  safetyChecklist: string;
+  createdAt: string;
+}
+
+export interface FieldTripConsentRecord {
+  id: string;
+  tripId: string;
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  parentId: string;
+  parentName: string;
+  emergencyPhone: string;
+  allergyNote: string;
+  decision: 'approved' | 'declined';
+  signedAt: string;
+}
+
+export interface TeacherObservationRecord {
+  id: string;
+  teacherId: string;
+  teacherName: string;
+  department: string;
+  gradeObserved: string;
+  subjectObserved: string;
+  observationDate: string;
+  observerName: string;
+  lessonReadiness: number; // 1-5
+  studentEngagement: number; // 1-5
+  trilingualClarity: number; // 1-5
+  labAndAidsUsage: number; // 1-5
+  overallPercent: number;
+  strengths: string;
+  growthGoal: string;
+  teacherAcknowledged?: boolean;
+}
+
+export interface TeacherCpdLog {
+  id: string;
+  teacherId: string;
+  teacherName: string;
+  workshopTitle: string;
+  provider: string;
+  hoursEarned: number;
+  completedDate: string;
+  certificateRef?: string;
+  verifiedByAdmin: boolean;
+}
+
+

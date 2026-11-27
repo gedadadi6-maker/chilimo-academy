@@ -163,11 +163,13 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <div className="absolute inset-0 bg-gradient-to-t from-[#071120] via-[#0b172a]/85 to-[#0b172a]/70" />
 
             <div className="relative z-10">
-              <img
-                src={getSchoolLogoUrl()}
-                alt="Chilimo Academy Crest"
-                className="w-20 h-20 object-contain mb-4"
-              />
+              <div className="inline-flex items-center justify-center bg-white rounded-2xl p-2.5 shadow-lg border border-amber-400/60 mb-4">
+                <img
+                  src={getSchoolLogoUrl()}
+                  alt="Chilimo Academy Crest"
+                  className="w-28 h-20 object-contain"
+                />
+              </div>
               <div className="text-xs font-medium text-amber-300">
                 {CHILIMO_INFO.motto}
               </div>

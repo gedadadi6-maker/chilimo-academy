@@ -85,18 +85,18 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Quiet Top Utility Bar — Contact & Language only, zero exposed credentials */}
       <div className="bg-[#0b172a] text-slate-300 text-xs py-1.5 px-4 sm:px-6 border-b border-slate-800/80">
         <div className="max-w-7xl mx-auto flex justify-between items-center gap-4">
-          <div className="flex items-center gap-4 text-[11px] sm:text-xs">
-            <span className="flex items-center gap-1.5 text-amber-300 font-medium tabular-nums whitespace-nowrap">
+          <div className="flex items-center gap-4 text-[11.5px] sm:text-xs tracking-[0.01em]">
+            <span className="flex items-center gap-1.5 text-amber-300 font-mono font-semibold tabular-nums whitespace-nowrap">
               <Phone className="w-3 h-3" />
               <span>{CHILIMO_INFO.phone}</span>
             </span>
             <span className="hidden sm:inline text-slate-600" aria-hidden="true">·</span>
-            <span className="hidden sm:flex items-center gap-1.5 text-slate-300 whitespace-nowrap">
+            <span className="hidden sm:flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
               <Mail className="w-3 h-3 text-amber-400" />
               <span>{CHILIMO_INFO.email}</span>
             </span>
             <span className="hidden md:inline text-slate-600" aria-hidden="true">·</span>
-            <span className="hidden md:flex items-center gap-1.5 text-slate-300 whitespace-nowrap">
+            <span className="hidden md:flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
               <MapPin className="w-3 h-3 text-amber-400" />
               <span>{CHILIMO_INFO.location}</span>
             </span>
@@ -153,9 +153,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             <img
               src={logoUrl}
               alt="Chilimo Academy Crest"
-              className="w-11 h-11 object-contain transition-transform duration-200 group-hover:scale-105"
+              className="w-15 h-11 sm:w-16 sm:h-12 object-contain shrink-0 transition-transform duration-200 group-hover:scale-105"
             />
-            <span className="font-serif text-lg sm:text-xl font-bold tracking-tight text-[#0b172a] whitespace-nowrap">
+            <span className="font-serif text-[20px] sm:text-[22px] font-bold tracking-[-0.025em] text-[#0b172a] whitespace-nowrap">
               {CHILIMO_INFO.name}
             </span>
           </button>
@@ -164,10 +164,10 @@ export const Navbar: React.FC<NavbarProps> = ({
           <nav className="hidden lg:flex items-center gap-5">
             <button
               onClick={() => handleNav('home')}
-              className={`py-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
+              className={`py-2 text-[13.5px] tracking-[-0.01em] transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
                 activeView === 'home'
-                  ? 'text-[#0b172a] font-semibold border-amber-500'
-                  : 'text-slate-600 hover:text-[#0b172a] border-transparent'
+                  ? 'text-[#0b172a] font-bold border-amber-500'
+                  : 'text-slate-600 hover:text-[#0b172a] font-medium border-transparent'
               }`}
             >
               {t.navHome}
@@ -204,6 +204,19 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               KG 1-3
+            </button>
+
+            <button
+              onClick={() => handleNav('public_verifier')}
+              className={`flex items-center gap-1.5 py-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
+                activeView === 'public_verifier'
+                  ? 'text-[#0b172a] font-semibold border-amber-500'
+                  : 'text-slate-600 hover:text-[#0b172a] border-transparent'
+              }`}
+              title="Public QR ID, Receipt & Admission Verifier"
+            >
+              <ShieldCheck className="w-4 h-4 text-emerald-700" />
+              <span>Verify QR / ID</span>
             </button>
 
             <button
@@ -335,6 +348,13 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="w-full text-left py-2.5 px-3 text-sm rounded-lg font-medium text-slate-800 hover:bg-slate-50"
           >
             KG 1-3 Learning Hub
+          </button>
+          <button
+            onClick={() => handleNav('public_verifier')}
+            className="w-full text-left py-2.5 px-3 text-sm rounded-lg font-medium text-slate-800 hover:bg-slate-50 flex items-center gap-2"
+          >
+            <ShieldCheck className="w-4 h-4 text-emerald-700" />
+            <span>Verify QR / ID &amp; Receipts</span>
           </button>
           <button
             onClick={() => {

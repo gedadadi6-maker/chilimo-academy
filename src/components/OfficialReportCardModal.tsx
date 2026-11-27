@@ -20,7 +20,8 @@ import {
   getStoredReportCards, 
   saveReportCard, 
   CHILIMO_INFO,
-  getStoredUsers 
+  getStoredUsers,
+  getSchoolLogoUrl
 } from '../data/mockData';
 
 interface OfficialReportCardModalProps {
@@ -199,7 +200,7 @@ export const OfficialReportCardModal: React.FC<OfficialReportCardModalProps> = (
           
           {/* Watermark Crest Emblem */}
           <img 
-            src="/assets/aistudio/Chilimo_Academy_Crest_Emblem__1__1e3fdd6e.png" 
+            src={getSchoolLogoUrl()} 
             alt="School Crest Watermark" 
             className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 opacity-5 pointer-events-none object-contain"
           />
@@ -208,9 +209,9 @@ export const OfficialReportCardModal: React.FC<OfficialReportCardModalProps> = (
           <div className="text-center pb-5 border-b-2 border-[#0f1e36]">
             <div className="flex items-center justify-center gap-3 mb-2">
               <img 
-                src="/assets/aistudio/Chilimo_Academy_Crest_Emblem__1__1e3fdd6e.png" 
+                src={getSchoolLogoUrl()} 
                 alt="Chilimo Logo" 
-                className="w-16 h-16 object-contain"
+                className="w-24 h-16 object-contain"
               />
               <div>
                 <h1 className="font-serif font-black text-2xl sm:text-3xl tracking-tight text-[#0f1e36] uppercase">

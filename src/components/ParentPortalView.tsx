@@ -49,11 +49,27 @@ import { GateCheckInAlertFeed } from './GateCheckInAlertFeed';
 import { GradeBroadcastFeed } from './GradeBroadcastFeed';
 import { CafeteriaNutritionPanel } from './CafeteriaNutritionPanel';
 import { StudentClubsPanel } from './StudentClubsPanel';
-import { MessageSquare, Navigation, Smartphone, HeartPulse, QrCode, Baby, Calendar, Users, Compass, BookOpen, GraduationCap, KeyRound, Utensils } from 'lucide-react';
+import { TimetableBuilderPanel } from './TimetableBuilderPanel';
+import { PtmAndHomeworkPanel } from './PtmAndHomeworkPanel';
+import { StudentInterventionAndMeritPanel } from './StudentInterventionAndMeritPanel';
+import { CredentialVerifierAndEventsPanel } from './CredentialVerifierAndEventsPanel';
+import { VisitorPickupPassPanel } from './VisitorPickupPassPanel';
+import { CampusBellSchedulePanel } from './CampusBellSchedulePanel';
+import { TuitionInstallmentScholarshipPanel } from './TuitionInstallmentScholarshipPanel';
+import { BusBoardingManifestPanel } from './BusBoardingManifestPanel';
+import { ExpressPickupQueuePanel } from './ExpressPickupQueuePanel';
+import { ReadingChallengeHouseCupPanel } from './ReadingChallengeHouseCupPanel';
+import { AcademicAdvisorPanel } from './AcademicAdvisorPanel';
+import { SchoolStorePanel } from './SchoolStorePanel';
+import { ClearanceAndLostFoundPanel } from './ClearanceAndLostFoundPanel';
+import { FieldTripConsentPanel } from './FieldTripConsentPanel';
+import { ContactAdminModal } from './ContactAdminModal';
+import { MessageSquare, Navigation, Smartphone, HeartPulse, QrCode, Baby, Calendar, Users, Compass, BookOpen, GraduationCap, KeyRound, Utensils, BellRing, Percent, MessageSquarePlus, Car, Trophy, Target, ShoppingBag, ClipboardCheck, MapPin } from 'lucide-react';
 
 interface ParentPortalViewProps {
   currentLang: Language;
   currentParent: UserAccount;
+  firebaseIdToken?: string | null;
   onLogout: () => void;
   onBackToHome: () => void;
 }
@@ -61,6 +77,7 @@ interface ParentPortalViewProps {
 export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
   currentLang,
   currentParent,
+  firebaseIdToken = null,
   onLogout,
   onBackToHome
 }) => {
@@ -103,7 +120,7 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
   const [slipUploadError, setSlipUploadError] = useState<string>('');
   const [paidReceipt, setPaidReceipt] = useState<SchoolBill | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [activeParentTab, setActiveParentTab] = useState<'bills' | 'bus_tracker' | 'messages' | 'cafeteria' | 'clubs'>('bills');
+  const [activeParentTab, setActiveParentTab] = useState<'bills' | 'scholarship_installments' | 'bus_tracker' | 'messages' | 'cafeteria' | 'clubs' | 'timetable' | 'ptm' | 'merits' | 'events' | 'pickup_pass' | 'bell_automation' | 'express_pickup' | 'reading_cup' | 'academic_advisor' | 'school_store' | 'clearance_lost_found' | 'field_trips'>('bills');
   const [showBusLiveModal, setShowBusLiveModal] = useState<boolean>(false);
   const [showSmsModal, setShowSmsModal] = useState<boolean>(false);
   const [showClinicModal, setShowClinicModal] = useState<boolean>(false);
@@ -117,6 +134,7 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
   const [showTour3DModal, setShowTour3DModal] = useState<boolean>(false);
   const [showEBookModal, setShowEBookModal] = useState<boolean>(false);
   const [showPromotionModal, setShowPromotionModal] = useState<boolean>(false);
+  const [showContactAdminModal, setShowContactAdminModal] = useState<boolean>(false);
 
   const studentUser = getStoredUsers().find(u => u.id === (currentParent.studentIdLinked || "151")) || {
     name: "Biqila Tolera Gemeda",
@@ -191,6 +209,13 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
             <span className="text-xs text-slate-500 font-mono tabular-nums">
               Linked Student: {studentUser.name} (ID: {studentUser.id})
             </span>
+            <button
+              onClick={() => setShowContactAdminModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0f1e36] hover:bg-slate-800 text-white border border-slate-700 text-xs font-bold rounded-lg transition-colors cursor-pointer"
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5 text-amber-400" />
+              <span>{currentLang === 'om' ? 'Admin Qunnami (Send to Admin)' : 'Contact Admin'}</span>
+            </button>
             <button
               onClick={() => setShowPasswordModal(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
@@ -341,10 +366,23 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
         <div className="flex flex-wrap gap-2 mb-6 border-b border-slate-200 pb-3">
           {[
             { id: 'bills', label: "Kaffaltii Barataa (Tuition & Bus Bills)", icon: CreditCard },
+            { id: 'scholarship_installments', label: currentLang === 'om' ? 'Hir’ina & Kaffaltii Marsaa' : 'Discounts & Installments', icon: Percent },
             { id: 'bus_tracker', label: "Hordoffii Konkolaataa (Live Bus Tracker)", icon: Bus },
             { id: 'messages', label: "Ergaa Barsiisaa & Bulchiinsaa (Direct Messages)", icon: MessageSquare },
             { id: 'cafeteria', label: currentLang === 'om' ? 'Nyaata & Alarjii Ijoollee' : 'Meals & Allergies', icon: Utensils },
-            { id: 'clubs', label: currentLang === 'om' ? 'Gumiilee Barataa' : 'Student Clubs', icon: Users }
+            { id: 'clubs', label: currentLang === 'om' ? 'Gumiilee Barataa' : 'Student Clubs', icon: Users },
+            { id: 'timetable', label: currentLang === 'om' ? 'Sagantaa Kutaa (Timetable)' : 'Class Timetable', icon: Clock },
+            { id: 'ptm', label: currentLang === 'om' ? 'Walgahii Barsiisaa (PTM)' : 'Book PTM Meeting', icon: Calendar },
+            { id: 'merits', label: currentLang === 'om' ? 'Badhaasa & Deeggarsa Barataa' : 'Merit Stars & Action Plans', icon: Award },
+            { id: 'events', label: currentLang === 'om' ? 'Ayyaana & QR Mirkaneessi' : 'Events RSVP & QR Verify', icon: ShieldCheck },
+            { id: 'pickup_pass', label: currentLang === 'om' ? 'Hayyama Fudhannaa QR' : 'Child Pickup QR Pass', icon: KeyRound },
+            { id: 'express_pickup', label: currentLang === 'om' ? 'Karra Saffisaa (Express Pickup)' : 'Smart Gate Express Pickup', icon: Car },
+            { id: 'reading_cup', label: currentLang === 'om' ? 'Waancaa Dubbisa Kitaabaa' : 'Reading House Cup', icon: Trophy },
+            { id: 'academic_advisor', label: currentLang === 'om' ? 'Gorsaa Barnootaa' : 'Academic Advisor', icon: Target },
+            { id: 'school_store', label: currentLang === 'om' ? 'Dukana & Yuunifoormii' : 'School Store', icon: ShoppingBag },
+            { id: 'clearance_lost_found', label: currentLang === 'om' ? 'Qulqullina & Meeshaa Badde' : 'Clearance & Lost/Found', icon: ClipboardCheck },
+            { id: 'field_trips', label: currentLang === 'om' ? 'Eeyyama Imalaa (Trip)' : 'Field Trip E-Consent', icon: MapPin },
+            { id: 'bell_automation', label: currentLang === 'om' ? 'Bilbila & Yeroo Bahumsaa' : 'Bell & Dismissal Clock', icon: BellRing }
           ].map(tab => {
             const Icon = tab.icon;
             const isActive = activeParentTab === tab.id;
@@ -618,6 +656,25 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
             </div>
           </div>
         </div>
+
+        <BusBoardingManifestPanel
+          currentLang={currentLang}
+          viewerRole="parent"
+          actorName={currentParent.name}
+          linkedStudentId={studentUser.id}
+        />
+      </div>
+    )}
+
+    {/* TAB 2B: SCHOLARSHIPS & INSTALLMENT SCHEDULE */}
+    {activeParentTab === 'scholarship_installments' && (
+      <div className="mb-8">
+        <TuitionInstallmentScholarshipPanel
+          currentLang={currentLang}
+          viewerRole="parent"
+          actorName={currentParent.name}
+          linkedStudentId={studentUser.id}
+        />
       </div>
     )}
 
@@ -654,6 +711,212 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
           viewerRole="parent"
           studentId={studentUser.id}
           studentName={studentUser.name}
+        />
+      </div>
+    )}
+
+    {/* TAB 6: CHILD WEEKLY TIMETABLE */}
+    {activeParentTab === 'timetable' && (
+      <div className="mb-8">
+        <TimetableBuilderPanel
+          currentLang={currentLang}
+          viewerRole="parent"
+          filterGrade={studentUser.departmentOrGrade || 'Grade 7'}
+        />
+      </div>
+    )}
+
+    {/* TAB 7: PARENT-TEACHER MEETING (PTM) BOOKING */}
+    {activeParentTab === 'ptm' && (
+      <div className="mb-8">
+        <PtmAndHomeworkPanel
+          currentLang={currentLang}
+          viewerRole="parent"
+          currentUser={currentParent}
+          linkedStudent={{
+            id: studentUser.id,
+            name: studentUser.name,
+            grade: studentUser.departmentOrGrade
+          }}
+          onNotify={(msg) => {
+            setToast(msg);
+            setTimeout(() => setToast(null), 3500);
+          }}
+        />
+      </div>
+    )}
+
+    {/* TAB 8: CHILD MERIT STARS & SUPPORT ACTION PLANS */}
+    {activeParentTab === 'merits' && (
+      <div className="mb-8">
+        <StudentInterventionAndMeritPanel
+          currentLang={currentLang}
+          viewerRole="parent"
+          viewerName={currentParent.name}
+          viewerId={currentParent.id}
+          linkedStudentId={studentUser.id}
+          onNotify={(msg) => {
+            setToast(msg);
+            setTimeout(() => setToast(null), 3500);
+          }}
+        />
+      </div>
+    )}
+
+    {/* TAB 9: CAMPUS EVENTS RSVP & QR DOCUMENT / RECEIPT VERIFIER */}
+    {activeParentTab === 'events' && (
+      <div className="mb-8">
+        <CredentialVerifierAndEventsPanel
+          currentLang={currentLang}
+          viewerRole="parent"
+          viewerId={currentParent.id}
+          viewerName={currentParent.name}
+          onNotify={(msg) => {
+            setToast(msg);
+            setTimeout(() => setToast(null), 3500);
+          }}
+        />
+      </div>
+    )}
+
+    {/* TAB 10: VERIFIED GUARDIAN EARLY-PICKUP QR PASS */}
+    {activeParentTab === 'pickup_pass' && (
+      <div className="mb-8">
+        <VisitorPickupPassPanel
+          currentLang={currentLang}
+          viewerRole="parent"
+          viewerName={currentParent.name}
+          linkedStudent={{
+            id: studentUser.id,
+            name: studentUser.name,
+            grade: studentUser.departmentOrGrade
+          }}
+          onNotify={(msg) => {
+            setToast(msg);
+            setTimeout(() => setToast(null), 3500);
+          }}
+        />
+      </div>
+    )}
+
+    {/* TAB 11: LIVE SCHOOL BELL & DISMISSAL SHIFT CLOCK */}
+    {activeParentTab === 'bell_automation' && (
+      <div className="mb-8">
+        <CampusBellSchedulePanel
+          currentLang={currentLang}
+          viewerRole="parent"
+          actorName={currentParent.name}
+          onNotify={(msg) => {
+            setToast(msg);
+            setTimeout(() => setToast(null), 3500);
+          }}
+        />
+      </div>
+    )}
+
+    {/* TAB 12: SMART GATE EXPRESS PICKUP QUEUE */}
+    {activeParentTab === 'express_pickup' && (
+      <div className="mb-8">
+        <ExpressPickupQueuePanel
+          currentLang={currentLang}
+          viewerRole="parent"
+          actorId={currentParent.id}
+          actorName={currentParent.name}
+          linkedStudent={{
+            id: studentUser.id,
+            name: studentUser.name,
+            grade: studentUser.departmentOrGrade || 'Grade 7 - Section B'
+          }}
+          onNotify={(msg) => {
+            setToast(msg);
+            setTimeout(() => setToast(null), 3500);
+          }}
+        />
+      </div>
+    )}
+
+    {/* TAB 13: READING CHALLENGE & HOUSE CUP */}
+    {activeParentTab === 'reading_cup' && (
+      <div className="mb-8">
+        <ReadingChallengeHouseCupPanel
+          currentLang={currentLang}
+          viewerRole="parent"
+          actorId={studentUser.id}
+          actorName={studentUser.name}
+          studentGrade={studentUser.departmentOrGrade || 'Grade 7 - Section B'}
+          onNotify={(msg) => {
+            setToast(msg);
+            setTimeout(() => setToast(null), 3500);
+          }}
+        />
+      </div>
+    )}
+
+    {/* TAB 14: TRILINGUAL ACADEMIC ADVISOR */}
+    {activeParentTab === 'academic_advisor' && (
+      <div className="mb-8">
+        <AcademicAdvisorPanel
+          currentLang={currentLang}
+          viewerRole="parent"
+          actorName={currentParent.name}
+          defaultStudentId={studentUser.id}
+          onNotify={(msg) => {
+            setToast(msg);
+            setTimeout(() => setToast(null), 3500);
+          }}
+        />
+      </div>
+    )}
+
+    {/* TAB 15: SCHOOL UNIFORM & BOOKSTORE */}
+    {activeParentTab === 'school_store' && (
+      <div className="mb-8">
+        <SchoolStorePanel
+          currentLang={currentLang}
+          viewerRole="parent"
+          actorId={currentParent.id}
+          actorName={currentParent.name}
+          defaultStudentId={studentUser.id}
+          defaultStudentName={studentUser.name}
+          defaultGradeLevel={studentUser.departmentOrGrade || 'Grade 7 - Section B'}
+          onNotify={(msg) => {
+            setToast(msg);
+            setTimeout(() => setToast(null), 3500);
+          }}
+        />
+      </div>
+    )}
+
+    {/* TAB 16: CLEARANCE & LOST AND FOUND */}
+    {activeParentTab === 'clearance_lost_found' && (
+      <div className="mb-8">
+        <ClearanceAndLostFoundPanel
+          currentLang={currentLang}
+          viewerRole="parent"
+          actorId={currentParent.id}
+          actorName={currentParent.name}
+          defaultStudentId={studentUser.id}
+          onNotify={(msg) => {
+            setToast(msg);
+            setTimeout(() => setToast(null), 3500);
+          }}
+        />
+      </div>
+    )}
+
+    {/* TAB 17: FIELD TRIP E-CONSENT */}
+    {activeParentTab === 'field_trips' && (
+      <div className="mb-8">
+        <FieldTripConsentPanel
+          currentLang={currentLang}
+          viewerRole="parent"
+          actorId={currentParent.id}
+          actorName={currentParent.name}
+          defaultStudentId={studentUser.id}
+          onNotify={(msg) => {
+            setToast(msg);
+            setTimeout(() => setToast(null), 3500);
+          }}
         />
       </div>
     )}
@@ -982,6 +1245,24 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
             onClose={() => setShowPasswordModal(false)}
           />
         )}
+
+        {/* CONTACT ADMIN MODAL (TWO-WAY + CLOUD SQL) */}
+        <ContactAdminModal
+          isOpen={showContactAdminModal}
+          onClose={() => setShowContactAdminModal(false)}
+          currentLang={currentLang}
+          senderRole="parent"
+          currentUser={currentParent}
+          firebaseIdToken={firebaseIdToken}
+          onSubmitted={(req) => {
+            setToast(
+              currentLang === 'om'
+                ? `Ergaan (${req.requestCode}) gara Admin ergameera!`
+                : `Sent to Admin (${req.requestCode})!`
+            );
+            setTimeout(() => setToast(null), 3500);
+          }}
+        />
 
       </div>
     </div>

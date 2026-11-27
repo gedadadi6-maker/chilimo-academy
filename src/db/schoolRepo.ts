@@ -1,6 +1,6 @@
-import { desc, eq, inArray } from 'drizzle-orm';
+import { desc, eq, inArray, or } from 'drizzle-orm';
 import { db } from './index.ts';
-import { applications, auditLogs, backupArchives, schoolSnapshots, users } from './schema.ts';
+import { adminRequests, applications, auditLogs, backupArchives, schoolSnapshots, users } from './schema.ts';
 
 const ADMIN_EMAILS = new Set(['gedadadi6@gmail.com', 'gemedadadi66@gmail.com']);
 
@@ -292,3 +292,126 @@ export async function listAuditLogs(limitCount = 120) {
     throw new Error('Failed to fetch audit logs.', { cause: error });
   }
 }
+
+export async function saveAdminRequestRecord(payload: {
+  requestCode: string;
+  senderRole: string;
+  senderId: string;
+  senderName: string;
+  senderPhone?: string;
+  senderEmail?: string;
+  category: string;
+  subject: string;
+  message: string;
+  attachmentName?: string;
+  attachmentDataUrl?: string;
+}) {
+  try {
+    const [row] = await db
+      .insert(adminRequests)
+      .values({
+        requestCode: payload.requestCode.trim().toUpperCase(),
+        senderRole: payload.senderRole,
+        senderId: payload.senderId,
+        senderName: payload.senderName,
+        senderPhone: payload.senderPhone ?? null,
+        senderEmail: payload.senderEmail ?? null,
+        category: payload.category,
+        subject: payload.subject,
+        message: payload.message,
+        attachmentName: payload.attachmentName ?? null,
+        attachmentDataUrl: payload.attachmentDataUrl ?? null,
+        status: 'pending',
+      })
+      .onConflictDoUpdate({
+        target: adminRequests.requestCode,
+        set: {
+          subject: payload.subject,
+          message: payload.message,
+          attachmentName: payload.attachmentName ?? null,
+          attachmentDataUrl: payload.attachmentDataUrl ?? null,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return row;
+  } catch (error) {
+    console.error('Database query failed in saveAdminRequestRecord:', error);
+    throw new Error('Failed to save request to Cloud SQL.', { cause: error });
+  }
+}
+
+export async function getAdminRequestByCode(requestCode: string) {
+  try {
+    const clean = requestCode.trim().toUpperCase();
+    const rows = await db
+      .select()
+      .from(adminRequests)
+      .where(eq(adminRequests.requestCode, clean))
+      .limit(1);
+    return rows[0] ?? null;
+  } catch (error) {
+    console.error('Database query failed in getAdminRequestByCode:', error);
+    throw new Error('Failed to retrieve request status.', { cause: error });
+  }
+}
+
+export async function listAdminRequestsBySender(senderId: string, senderEmail?: string) {
+  try {
+    const cleanId = senderId.trim();
+    const cleanEmail = senderEmail?.trim().toLowerCase();
+    const condition = cleanEmail
+      ? or(eq(adminRequests.senderId, cleanId), eq(adminRequests.senderEmail, cleanEmail))
+      : eq(adminRequests.senderId, cleanId);
+    return await db
+      .select()
+      .from(adminRequests)
+      .where(condition)
+      .orderBy(desc(adminRequests.createdAt))
+      .limit(100);
+  } catch (error) {
+    console.error('Database query failed in listAdminRequestsBySender:', error);
+    throw new Error('Failed to fetch sender requests.', { cause: error });
+  }
+}
+
+export async function listAllAdminRequestsFromDb() {
+  try {
+    return await db
+      .select()
+      .from(adminRequests)
+      .orderBy(desc(adminRequests.createdAt))
+      .limit(250);
+  } catch (error) {
+    console.error('Database query failed in listAllAdminRequestsFromDb:', error);
+    throw new Error('Failed to fetch central admin inbox from Cloud SQL.', { cause: error });
+  }
+}
+
+export async function replyToAdminRequestInDb(params: {
+  requestCode: string;
+  status: 'pending' | 'replied' | 'approved' | 'rejected';
+  adminReply: string;
+  repliedBy: string;
+}) {
+  try {
+    const cleanCode = params.requestCode.trim().toUpperCase();
+    const now = new Date();
+    const [updated] = await db
+      .update(adminRequests)
+      .set({
+        status: params.status,
+        adminReply: params.adminReply,
+        repliedBy: params.repliedBy,
+        repliedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(adminRequests.requestCode, cleanCode))
+      .returning();
+    return updated ?? null;
+  } catch (error) {
+    console.error('Database query failed in replyToAdminRequestInDb:', error);
+    throw new Error('Failed to update admin reply in Cloud SQL.', { cause: error });
+  }
+}
+

@@ -29,23 +29,25 @@ export const Footer: React.FC<FooterProps> = ({
 
           {/* Brand Column */}
           <div className="md:col-span-5 space-y-4">
-            <div className="flex items-center gap-3">
-              <img
-                src={logoUrl}
-                alt="Chilimo Academy Crest"
-                className="w-11 h-11 object-contain"
-              />
+            <div className="flex items-center gap-3.5">
+              <div className="w-16 h-12 bg-white rounded-xl p-1.5 shadow-sm ring-1 ring-amber-400/40 flex items-center justify-center shrink-0">
+                <img
+                  src={logoUrl}
+                  alt="Chilimo Academy Crest"
+                  className="w-full h-full object-contain"
+                />
+              </div>
               <div>
-                <span className="block font-serif text-lg font-bold text-white">
+                <span className="block font-serif text-xl font-bold tracking-[-0.02em] text-white">
                   {CHILIMO_INFO.name}
                 </span>
-                <span className="text-xs text-amber-300 font-medium">
-                  &quot;{CHILIMO_INFO.motto}&quot; · {CHILIMO_INFO.grades}
+                <span className="text-xs text-amber-300 font-medium tracking-[0.01em]">
+                  &ldquo;{CHILIMO_INFO.motto}&rdquo; · {CHILIMO_INFO.grades}
                 </span>
               </div>
             </div>
 
-            <p className="text-slate-400 max-w-md text-xs leading-relaxed">
+            <p className="text-slate-300 max-w-md text-[13px] leading-[1.7] tracking-[0.01em]">
               {pickLang(
                 currentLang,
                 'Magaalaa Burayyuu, Oromiyaatti barnoota ammayyaa sadarkaa KG 1–3 fi Kutaa 1–8tti qulqullina olaanaadhaan kennuu irratti xiyyeeffata.',

@@ -61,6 +61,27 @@ export const auditLogs = pgTable('audit_logs', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+export const adminRequests = pgTable('admin_requests', {
+  id: serial('id').primaryKey(),
+  requestCode: text('request_code').notNull().unique(),
+  senderRole: text('sender_role').notNull(),
+  senderId: text('sender_id').notNull(),
+  senderName: text('sender_name').notNull(),
+  senderPhone: text('sender_phone'),
+  senderEmail: text('sender_email'),
+  category: text('category').notNull(),
+  subject: text('subject').notNull(),
+  message: text('message').notNull(),
+  attachmentName: text('attachment_name'),
+  attachmentDataUrl: text('attachment_data_url'),
+  status: text('status').notNull().default('pending'),
+  adminReply: text('admin_reply'),
+  repliedBy: text('replied_by'),
+  repliedAt: timestamp('replied_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 export const usersRelations = relations(users, ({ many }) => ({
   auditLogs: many(auditLogs),
 }));

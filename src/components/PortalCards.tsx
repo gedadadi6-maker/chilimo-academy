@@ -49,10 +49,10 @@ export const PortalCards: React.FC<PortalCardsProps> = ({
         {/* Asymmetric Campus Programs Showcase */}
         <div>
           <div className="max-w-2xl mb-10">
-            <div className="text-xs font-semibold text-amber-700 tracking-wide">
+            <div className="text-xs font-semibold text-amber-700 tracking-[0.02em]">
               {CHILIMO_INFO.name} · {CHILIMO_INFO.grades}
             </div>
-            <h2 className="font-serif text-3xl sm:text-4xl font-bold text-[#0b172a] mt-2">
+            <h2 className="font-serif text-[clamp(1.85rem,3vw,2.5rem)] leading-[1.12] tracking-[-0.025em] font-bold text-[#0b172a] mt-2">
               {pickLang(
                 currentLang,
                 'Barnoota Qulqullina Olaanaa KG 1–3 hanga Kutaa 8ffaatti',
@@ -60,7 +60,7 @@ export const PortalCards: React.FC<PortalCardsProps> = ({
                 'ከአፀደ ሕፃናት (KG 1–3) እስከ 8ኛ ክፍል ጥራት ያለው ትምህርት'
               )}
             </h2>
-            <p className="text-slate-600 mt-3 text-base leading-relaxed">
+            <p className="text-slate-600 mt-3 text-[15.5px] leading-[1.68]">
               {pickLang(
                 currentLang,
                 'Barnoota afaan sadii (Afaan Oromoo, Ingiliffaa fi Amaariffaa) laabooraatorii saayinsii, kompiitaraa fi sagantaa daa\'immanii Burayyuutti kennama.',
@@ -99,7 +99,7 @@ export const PortalCards: React.FC<PortalCardsProps> = ({
                       'ከ1ኛ–8ኛ ክፍል · አፋን ኦሮሞ፣ እንግሊዝኛ እና አማርኛ'
                     )}
                   </div>
-                  <h3 className="font-serif text-2xl font-bold text-[#0b172a] mt-1.5">
+                  <h3 className="font-serif text-[23px] leading-[1.2] tracking-[-0.02em] font-bold text-[#0b172a] mt-1.5">
                     {pickLang(
                       currentLang,
                       'Laabooraatorii STEM & Qophii Qormaata Kutaa 8ffaa',
@@ -107,7 +107,7 @@ export const PortalCards: React.FC<PortalCardsProps> = ({
                       'የመጀመሪያ ደረጃ የሳይንስ ላብ እና የ8ኛ ክፍል ክልላዊ ፈተና ዝግጅት'
                     )}
                   </h3>
-                  <p className="text-slate-600 text-sm leading-relaxed mt-2">
+                  <p className="text-slate-600 text-[14.5px] leading-[1.66] mt-2.5">
                     {pickLang(
                       currentLang,
                       'Kuusaa kompiitaraa, laabooraatorii saayinsii, kitaabota dijitaalaa fi qormaata shaakalaa Ministeera Kutaa 8ffaa Oromiyaa.',
@@ -159,7 +159,7 @@ export const PortalCards: React.FC<PortalCardsProps> = ({
                   <div className="text-xs text-amber-700 font-medium">
                     KG 1 – KG 3 · Interactive Early Learning Hub
                   </div>
-                  <h3 className="font-serif text-2xl font-bold text-[#0b172a] mt-1.5">
+                  <h3 className="font-serif text-[23px] leading-[1.2] tracking-[-0.02em] font-bold text-[#0b172a] mt-1.5">
                     {pickLang(
                       currentLang,
                       'Kutaa Daa\'immanii (KG 1–3): Learning Studio',
@@ -167,7 +167,7 @@ export const PortalCards: React.FC<PortalCardsProps> = ({
                       'አፀደ ሕፃናት (KG 1–3)፡ የሕፃናት መማሪያ ስቱዲዮ'
                     )}
                   </h3>
-                  <p className="text-slate-600 text-sm leading-relaxed mt-2">
+                  <p className="text-slate-600 text-[14.5px] leading-[1.66] mt-2.5">
                     {pickLang(
                       currentLang,
                       'Taphaan Qubee Afaan Oromoo, lakkoofsa, halluu fi seenaa sagalee barachuu, akkasumas kunuunsa daa\'immanii nageenya qabu.',
@@ -201,10 +201,10 @@ export const PortalCards: React.FC<PortalCardsProps> = ({
         <div>
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10 pb-6 border-b border-slate-200">
             <div className="max-w-2xl">
-              <div className="text-xs font-semibold text-amber-700 tracking-wide">
+              <div className="text-xs font-semibold text-amber-700 tracking-[0.02em]">
                 {pickLang(currentLang, 'Poortaalota Dijitaalaa', 'Digital Campus Workspaces', 'ዲጂታል የትምህርት ቤት ፖርታሎች')}
               </div>
-              <h2 className="font-serif text-3xl sm:text-4xl font-bold text-[#0b172a] mt-1.5">
+              <h2 className="font-serif text-[clamp(1.85rem,3vw,2.5rem)] leading-[1.12] tracking-[-0.025em] font-bold text-[#0b172a] mt-1.5">
                 {pickLang(
                   currentLang,
                   'Sirna Bulchiinsa Mana Barumsaa Walitti Hidhame',
@@ -213,7 +213,7 @@ export const PortalCards: React.FC<PortalCardsProps> = ({
                 )}
               </h2>
             </div>
-            <p className="text-slate-600 text-sm max-w-md">
+            <p className="text-slate-600 text-[14.5px] leading-[1.65] max-w-md">
               {pickLang(
                 currentLang,
                 'Barsiisota, barattoota fi maatiidhaaf hayyamni qophaa\'eera. Lakkoofsa ID fi jecha icciitii waajjira Burayyuu irraa isiniif kennameen seenaa.',
@@ -228,15 +228,15 @@ export const PortalCards: React.FC<PortalCardsProps> = ({
             <div className="bg-white rounded-2xl border border-slate-200 p-7 flex flex-col justify-between hover:border-slate-300 transition-colors">
               <div>
                 <div className="flex items-center justify-between mb-5">
-                  <span className="text-xs font-mono text-slate-400 tabular-nums">01</span>
+                  <span className="text-xs font-mono font-semibold tracking-widest text-slate-400 tabular-nums">01</span>
                   <Briefcase className="w-5 h-5 text-amber-600" />
                 </div>
 
-                <h3 className="font-serif text-xl font-bold text-[#0b172a]">
+                <h3 className="font-serif text-[21px] leading-[1.22] tracking-[-0.02em] font-bold text-[#0b172a]">
                   {pickLang(currentLang, 'Poortaalii Barsiisotaa', 'Teacher & Faculty Portal', 'የመምህራን ፖርታል')}
                 </h3>
 
-                <p className="text-slate-600 text-sm leading-relaxed mt-3 mb-6">
+                <p className="text-slate-600 text-[14.5px] leading-[1.65] mt-3 mb-6">
                   {pickLang(
                     currentLang,
                     'Qabxii barattootaa galchi, attendance daree hordofi, karoora barnootaa fi hojii manaa KG hanga Kutaa 8tti hooggani.',
@@ -274,15 +274,15 @@ export const PortalCards: React.FC<PortalCardsProps> = ({
             <div className="bg-white rounded-2xl border border-slate-300 p-7 flex flex-col justify-between shadow-sm">
               <div>
                 <div className="flex items-center justify-between mb-5">
-                  <span className="text-xs font-mono text-amber-700 font-semibold tabular-nums">02</span>
+                  <span className="text-xs font-mono text-amber-700 font-semibold tracking-widest tabular-nums">02</span>
                   <GraduationCap className="w-5 h-5 text-amber-600" />
                 </div>
 
-                <h3 className="font-serif text-xl font-bold text-[#0b172a]">
+                <h3 className="font-serif text-[21px] leading-[1.22] tracking-[-0.02em] font-bold text-[#0b172a]">
                   {pickLang(currentLang, 'Poortaalii Barattootaa & Galmee', 'Student & Admissions Portal', 'የተማሪዎች እና ምዝገባ ፖርታል')}
                 </h3>
 
-                <p className="text-slate-600 text-sm leading-relaxed mt-3 mb-6">
+                <p className="text-slate-600 text-[14.5px] leading-[1.65] mt-3 mb-6">
                   {pickLang(
                     currentLang,
                     'Galmee KG 1–3 fi Kutaa 1–8tti iyyadhu, kaardii qabxii ilaali, kitaabota dijitaalaa dubbisi fi baasii mana barumsaa filadhu.',
@@ -327,15 +327,15 @@ export const PortalCards: React.FC<PortalCardsProps> = ({
             <div className="bg-white rounded-2xl border border-slate-200 p-7 flex flex-col justify-between hover:border-slate-300 transition-colors">
               <div>
                 <div className="flex items-center justify-between mb-5">
-                  <span className="text-xs font-mono text-slate-400 tabular-nums">03</span>
+                  <span className="text-xs font-mono font-semibold tracking-widest text-slate-400 tabular-nums">03</span>
                   <Users className="w-5 h-5 text-amber-600" />
                 </div>
 
-                <h3 className="font-serif text-xl font-bold text-[#0b172a]">
+                <h3 className="font-serif text-[21px] leading-[1.22] tracking-[-0.02em] font-bold text-[#0b172a]">
                   {pickLang(currentLang, 'Poortaalii Maatii (Parent Gateway)', 'Parent & Guardian Gateway', 'የወላጅ እና አሳዳጊ ፖርታል')}
                 </h3>
 
-                <p className="text-slate-600 text-sm leading-relaxed mt-3 mb-6">
+                <p className="text-slate-600 text-[14.5px] leading-[1.65] mt-3 mb-6">
                   {pickLang(
                     currentLang,
                     'Kaffaltii barnootaa fi baasii Telebirr ykn CBEtiin kaffali, nagahee QR buufadhu, baasii mana barumsaa hordofi fi barsiisaa qunnami.',

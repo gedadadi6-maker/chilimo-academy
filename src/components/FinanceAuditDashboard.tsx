@@ -26,7 +26,7 @@ import {
   Wallet
 } from 'lucide-react';
 import { FinanceTransaction, Language, UserAccount } from '../types';
-import { exportAuditReportToCSV, CHILIMO_INFO } from '../data/mockData';
+import { exportAuditReportToCSV, CHILIMO_INFO, getSchoolLogoUrl } from '../data/mockData';
 
 interface FinanceAuditDashboardProps {
   currentLang: Language;
@@ -1012,9 +1012,9 @@ export const FinanceAuditDashboard: React.FC<FinanceAuditDashboardProps> = ({
               {/* Document Letterhead */}
               <div className="text-center pb-6 border-b-2 border-slate-900">
                 <img 
-                  src="/assets/aistudio/Chilimo_Academy_Crest_Emblem__1__1e3fdd6e.png" 
+                  src={getSchoolLogoUrl()} 
                   alt="Chilimo Academy Official Emblem"
-                  className="w-20 h-20 mx-auto object-contain mb-2 drop-shadow-sm"
+                  className="w-28 h-20 mx-auto object-contain mb-2 drop-shadow-sm"
                 />
                 <h1 className="font-serif text-2xl sm:text-3xl font-black text-[#0f1e36] tracking-tight uppercase">
                   MANA BARUMSAA CHILIMO AKADAAMII

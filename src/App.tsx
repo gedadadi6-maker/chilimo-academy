@@ -23,6 +23,9 @@ import { getActiveSession, setActiveSession, canUserAccessPortal } from './data/
 import { scheduleAutoCloudSync, setCloudSyncToken, syncPublicFromCloudOnBoot, pullErpFromCloud } from './lib/backupAndSync';
 import { LiveNotificationToast } from './components/NotificationCenter';
 import { OfflineIndicator } from './components/PWAInstallControls';
+import { CredentialVerifierAndEventsPanel } from './components/CredentialVerifierAndEventsPanel';
+import { ContactAdminModal } from './components/ContactAdminModal';
+import { OnlineAdmissionHubSection } from './components/OnlineAdmissionHubSection';
 
 export default function App() {
   const [currentLang, setCurrentLang] = useState<Language>('om'); // Afaan Oromoo default as requested
@@ -32,10 +35,15 @@ export default function App() {
   const [firebaseIdToken, setFirebaseIdToken] = useState<string | null>(null);
   const [showGlobalTour3D, setShowGlobalTour3D] = useState<boolean>(false);
   const [showGlobalEBook, setShowGlobalEBook] = useState<boolean>(false);
+  const [showGuestContactAdmin, setShowGuestContactAdmin] = useState<boolean>(false);
 
   useEffect(() => {
     setCloudSyncToken(firebaseIdToken);
   }, [firebaseIdToken]);
+
+  useEffect(() => {
+    document.documentElement.lang = currentLang;
+  }, [currentLang]);
 
   useEffect(() => {
     const handleDataUpdated = () => {
@@ -138,11 +146,21 @@ export default function App() {
               currentLang={currentLang}
               onNavigate={handleNavigate}
               onQuickTrack={handleQuickTrack}
+              onOpenContactAdmin={() => setShowGuestContactAdmin(true)}
             />
             <PortalCards
               currentLang={currentLang}
               onNavigate={handleNavigate}
             />
+            <section className="py-14 sm:py-18 bg-slate-50 border-b border-slate-200">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6">
+                <OnlineAdmissionHubSection
+                  currentLang={currentLang}
+                  mode="public"
+                  onTrackCode={handleQuickTrack}
+                />
+              </div>
+            </section>
             <HeritageTributeSection
               currentLang={currentLang}
               onNavigate={handleNavigate}
@@ -154,6 +172,7 @@ export default function App() {
             <PublicNoticeBoardSection
               currentLang={currentLang}
               onNavigate={handleNavigate}
+              onOpenContactAdmin={() => setShowGuestContactAdmin(true)}
             />
           </>
         )}
@@ -198,6 +217,7 @@ export default function App() {
           <TeacherPortalView
             currentLang={currentLang}
             currentTeacher={currentUser}
+            firebaseIdToken={firebaseIdToken}
             onLogout={handleLogout}
             onBackToHome={() => setActiveView('home')}
           />
@@ -207,6 +227,7 @@ export default function App() {
           <StudentPortalView
             currentLang={currentLang}
             currentStudent={currentUser}
+            firebaseIdToken={firebaseIdToken}
             onLogout={handleLogout}
             onBackToHome={() => setActiveView('home')}
           />
@@ -216,6 +237,7 @@ export default function App() {
           <ParentPortalView
             currentLang={currentLang}
             currentParent={currentUser}
+            firebaseIdToken={firebaseIdToken}
             onLogout={handleLogout}
             onBackToHome={() => setActiveView('home')}
           />
@@ -239,6 +261,37 @@ export default function App() {
             currentLang={currentLang}
             onBack={() => setActiveView('home')}
           />
+        )}
+
+        {activeView === 'public_verifier' && (
+          <section className="py-10 bg-slate-50">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-serif text-2xl font-bold text-[#0b172a]">
+                    Chilimo Academy Public Verification Portal
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Verify authentic student/teacher ID cards, payment receipts, admission tracking codes, and campus events.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('home')}
+                  className="px-4 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-800 cursor-pointer"
+                >
+                  ← Back to Home
+                </button>
+              </div>
+              <CredentialVerifierAndEventsPanel
+                currentLang={currentLang}
+                viewerRole="guest"
+                viewerId="guest"
+                viewerName="Public Visitor"
+                initialSubTab="verifier"
+              />
+            </div>
+          </section>
         )}
       </main>
 
@@ -264,6 +317,16 @@ export default function App() {
         currentUser={currentUser}
         onNavigate={handleNavigate}
         onTrackApplication={handleQuickTrack}
+      />
+
+      {/* Global Contact Admin Modal for Home / Guest Visitors */}
+      <ContactAdminModal
+        isOpen={showGuestContactAdmin}
+        onClose={() => setShowGuestContactAdmin(false)}
+        currentLang={currentLang}
+        senderRole={currentUser?.role || 'guest'}
+        currentUser={currentUser}
+        firebaseIdToken={firebaseIdToken}
       />
 
       {/* PWA Offline Connectivity Indicator */}

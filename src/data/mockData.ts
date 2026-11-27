@@ -60,7 +60,45 @@ import {
   AppNotification,
   SecurityAuditCategory,
   SecurityAuditLogEntry,
-  PasswordResetRequest
+  PasswordResetRequest,
+  ParentTeacherMeetingSlot,
+  ClassroomSeatLayout,
+  StudentInterventionRecord,
+  CampusEventItem,
+  CampusEventRsvp,
+  StudyLexiconCard,
+  StudentPickupPass,
+  OmrOption,
+  OmrGradedSheet,
+  OmrExamSession,
+  CampusShiftProfile,
+  CampusBellSlot,
+  CampusBellConfig,
+  CampusResourceBooking,
+  CampusHelpdeskTicket,
+  GradeBookSubjectSheet,
+  TuitionScholarshipGrant,
+  InstallmentSlice,
+  TuitionInstallmentPlan,
+  BusBoardingEvent,
+  AbsenceStreakRecord,
+  AdminRequestCategory,
+  AdminRequestStatus,
+  DirectAdminRequest,
+  UnifiedAdminInboxItem,
+  ExpressPickupRequest,
+  ChilimoHouseName,
+  ReadingChallengeLog,
+  AcademicStudyActionPlan,
+  TeacherOvertimeEntry,
+  SchoolStoreItem,
+  SchoolStoreOrder,
+  StudentClearanceRecord,
+  LostFoundItem,
+  FieldTripEvent,
+  FieldTripConsentRecord,
+  TeacherObservationRecord,
+  TeacherCpdLog
 } from '../types';
 import heroCampusPhoto from '../assets/images/chilimo_hero_campus_1794896696148.jpg';
 import stemLabPhoto from '../assets/images/chilimo_stem_classroom_1794896697749.jpg';
@@ -73,7 +111,7 @@ export const CHILIMO_INFO = {
   phone: "0912305111",
   email: "gemedadadi66@gmail.com",
   location: "Burayu, Oromia, Ethiopia",
-  logoUrl: "/assets/aistudio/Chilimo_Academy_Crest_Emblem__1__1e3fdd6e.png"
+  logoUrl: "/assets/aistudio/Chilimo_Academy_Crest_Emblem_b78c2cb4.png"
 };
 
 // USER SPECIFIED CREDENTIALS:
@@ -1877,6 +1915,9 @@ export function submitGuestApplication(applicant: {
   documentName?: string;
   receiptImageDataUrl?: string;
   receiptFileName?: string;
+  dateOfBirth?: string;
+  parentName?: string;
+  previousSchool?: string;
 }): ApplicationRecord {
   const apps = getStoredApplications();
   const randomNum = Math.floor(1000 + Math.random() * 9000);
@@ -1901,7 +1942,10 @@ export function submitGuestApplication(applicant: {
     documentDataUrl: applicant.documentDataUrl,
     documentName: applicant.documentName,
     receiptImageDataUrl: applicant.receiptImageDataUrl,
-    receiptFileName: applicant.receiptFileName
+    receiptFileName: applicant.receiptFileName,
+    dateOfBirth: applicant.dateOfBirth,
+    parentName: applicant.parentName,
+    previousSchool: applicant.previousSchool
   };
 
   const updated = [newApp, ...apps];
@@ -2668,7 +2712,7 @@ export function gradeStudentSubmission(
 export function recordClassAttendance(
   _grade: string,
   records: { studentId: string; studentName: string; status: 'present' | 'absent' | 'late' | 'permission' }[]
-): void {
+): AbsenceStreakRecord[] {
   // If student is 151 (Biqila), update Biqila's attendance records
   const biqilaRecord = records.find(r => r.studentId === "151");
   if (biqilaRecord) {
@@ -2687,6 +2731,7 @@ export function recordClassAttendance(
     }
     saveAllAttendanceRecords(list);
   }
+  return processConsecutiveAbsenceAlerts(records, 'Class Teacher');
 }
 
 // ==========================================
@@ -3317,32 +3362,408 @@ export const INITIAL_ID_CARDS: SmartDigitalIdCard[] = [
 
 const STORAGE_KEY_ID_CARDS = 'chilimo_id_cards_v1';
 
+export function buildIdQrPayload(card: {
+  holderId: string;
+  fullName: string;
+  cardType: 'student' | 'teacher' | 'staff';
+  gradeOrDept: string;
+  busRouteTitle?: string;
+  emergencyPhone: string;
+  bloodType: string;
+  nationalOrRegionalId?: string;
+  status: 'valid' | 'revoked' | 'expired';
+}): string {
+  return JSON.stringify({
+    id: card.holderId,
+    name: card.fullName,
+    role: card.cardType,
+    deptOrGrade: card.gradeOrDept,
+    school: 'CHILIMO ACADEMY',
+    campus: 'Burayu Oromia',
+    bus: card.busRouteTitle || 'N/A',
+    emergency: card.emergencyPhone,
+    blood: card.bloodType || 'O+',
+    nationalId: card.nationalOrRegionalId || 'N/A',
+    status: card.status === 'valid' ? 'VALID_ACTIVE' : card.status.toUpperCase(),
+    clearance: 'CLEARED'
+  });
+}
+
 export function getStoredIdCards(): SmartDigitalIdCard[] {
-  const data = localStorage.getItem(STORAGE_KEY_ID_CARDS);
-  if (!data) {
-    localStorage.setItem(STORAGE_KEY_ID_CARDS, JSON.stringify(INITIAL_ID_CARDS));
-    return INITIAL_ID_CARDS;
-  }
-  try {
-    return JSON.parse(data);
-  } catch {
-    return INITIAL_ID_CARDS;
-  }
+  return loadOrSeed<SmartDigitalIdCard[]>(STORAGE_KEY_ID_CARDS, INITIAL_ID_CARDS);
 }
 
 export function saveIdCard(card: SmartDigitalIdCard): void {
-  const list = getStoredIdCards();
+  const list = [...getStoredIdCards()];
   const existingIdx = list.findIndex(c => c.id === card.id || c.holderId === card.holderId);
   if (existingIdx >= 0) {
     list[existingIdx] = card;
   } else {
     list.push(card);
   }
-  localStorage.setItem(STORAGE_KEY_ID_CARDS, JSON.stringify(list));
+  saveItem(STORAGE_KEY_ID_CARDS, list);
+}
+
+function buildSynthesizedCardFromSchoolRecords(holderId: string): SmartDigitalIdCard | null {
+  const users = getStoredUsers();
+  const staffList = getStoredStaffEmployees();
+  const admissions = getStoredEnterpriseAdmissions();
+  const buses = getStoredBuses();
+
+  const normalizeName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  const user = users.find(u => u.id === holderId || u.systemId === holderId);
+  if (user && user.role !== 'parent' && user.role !== 'guest') {
+    const parentLink = users.find(p => p.role === 'parent' && p.studentIdLinked === user.id);
+    const bus = buses.find(b => b.id === user.busIdAssigned);
+    const admMatch = admissions.find(a =>
+      normalizeName(a.fullName) === normalizeName(user.name) || a.admissionNo === holderId
+    );
+    const staffMatch = staffList.find(s =>
+      s.employeeId === user.systemId ||
+      (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase()) ||
+      normalizeName(s.fullName) === normalizeName(user.name)
+    );
+
+    const cardType: 'student' | 'teacher' | 'staff' =
+      user.role === 'student' ? 'student' : user.role === 'teacher' ? 'teacher' : 'staff';
+    const roleLabel =
+      user.role === 'student'
+        ? 'Barataa (Student)'
+        : user.role === 'teacher'
+        ? 'Barsiisaa (Teacher / Faculty)'
+        : user.role === 'admin'
+        ? 'Hoggana & Admin (Executive)'
+        : staffMatch?.role || 'Hojjataa (School Staff)';
+    const gradeOrDept = admMatch
+      ? `${admMatch.classApplied}${admMatch.section ? ` - Section ${admMatch.section}` : ''}`
+      : staffMatch?.department || user.departmentOrGrade || 'Burayu Main Campus';
+    const emergencyPhone = admMatch?.mobileNo || staffMatch?.phone || user.phone || CHILIMO_INFO.phone;
+    const bloodType = admMatch?.bloodGroup || staffMatch?.bloodType || 'O+';
+    const parentGuardianName = admMatch
+      ? admMatch.motherName || admMatch.fatherName
+      : parentLink?.name;
+    const busRouteTitle = bus
+      ? `${bus.routeTitle} (${bus.id})`
+      : admMatch?.transportRouteId
+      ? (() => {
+          const admBus = buses.find(b => b.id === admMatch.transportRouteId);
+          return admBus ? `${admBus.routeTitle} (${admBus.id})` : admMatch.transportRouteId;
+        })()
+      : undefined;
+    const nationalOrRegionalId =
+      admMatch?.nationalIdAadhaar ||
+      staffMatch?.nationalOrRegionalId ||
+      (staffMatch?.tinNumber ? `TIN-${staffMatch.tinNumber}` : undefined) ||
+      `ORO-BUR-${user.id}`;
+    const photoUrl = user.photoUrl || staffMatch?.photoUrl || admMatch?.photoUrl || '';
+    const status: 'valid' | 'revoked' | 'expired' = user.status === 'suspended' ? 'revoked' : 'valid';
+    const barcodeNumber = `CHA-2026-${cardType === 'student' ? 'STU' : cardType === 'teacher' ? 'TCH' : 'STF'}-${user.id}`;
+
+    const draft: SmartDigitalIdCard = {
+      id: `IDC-${cardType.toUpperCase()}-${user.id}`,
+      cardType,
+      holderId: user.id,
+      fullName: user.name,
+      role: roleLabel,
+      gradeOrDept,
+      academicYear: '2025/2026 (2018 A.L.I)',
+      bloodType,
+      emergencyPhone,
+      parentGuardianName,
+      busRouteTitle,
+      barcodeNumber,
+      qrPayload: '',
+      issueDate: user.dateCreated || '2025-09-10',
+      expiryDate: cardType === 'student' ? '2026-07-30' : '2028-08-31',
+      status,
+      photoUrl,
+      nationalOrRegionalId,
+      employeeCode: staffMatch?.employeeId || user.systemId
+    };
+    draft.qrPayload = buildIdQrPayload(draft);
+    return draft;
+  }
+
+  const emp = staffList.find(s => s.employeeId === holderId || s.id === holderId);
+  if (emp) {
+    const isTeacher = emp.role === 'Teacher';
+    const cardType: 'teacher' | 'staff' = isTeacher ? 'teacher' : 'staff';
+    const status: 'valid' | 'revoked' | 'expired' = emp.status === 'terminated' ? 'revoked' : 'valid';
+    const draft: SmartDigitalIdCard = {
+      id: `IDC-${emp.employeeId}`,
+      cardType,
+      holderId: emp.employeeId,
+      fullName: emp.fullName,
+      role: isTeacher ? 'Barsiisaa (Teacher)' : `${emp.role} (Staff)`,
+      gradeOrDept: emp.department || emp.role,
+      academicYear: '2025/2026 (2018 A.L.I)',
+      bloodType: emp.bloodType || 'O+',
+      emergencyPhone: emp.phone || CHILIMO_INFO.phone,
+      barcodeNumber: `CHA-2026-${emp.employeeId}`,
+      qrPayload: '',
+      issueDate: emp.joinDate || '2025-09-01',
+      expiryDate: '2028-08-31',
+      status,
+      photoUrl: emp.photoUrl || '',
+      nationalOrRegionalId: emp.nationalOrRegionalId || (emp.tinNumber ? `TIN-${emp.tinNumber}` : `ORO-BUR-${emp.employeeId}`),
+      employeeCode: emp.employeeId
+    };
+    draft.qrPayload = buildIdQrPayload(draft);
+    return draft;
+  }
+
+  const adm = admissions.find(a => a.admissionNo === holderId || a.registrationNo === holderId);
+  if (adm) {
+    const bus = adm.transportRouteId ? buses.find(b => b.id === adm.transportRouteId) : undefined;
+    const draft: SmartDigitalIdCard = {
+      id: `IDC-ADM-${adm.admissionNo}`,
+      cardType: 'student',
+      holderId: adm.admissionNo,
+      fullName: adm.fullName,
+      role: 'Barataa (Student)',
+      gradeOrDept: `${adm.classApplied}${adm.section ? ` - Section ${adm.section}` : ''}`,
+      academicYear: adm.academicSession || '2025/2026 (2018 A.L.I)',
+      bloodType: adm.bloodGroup || 'O+',
+      emergencyPhone: adm.mobileNo || adm.alternateMobileNo || CHILIMO_INFO.phone,
+      parentGuardianName: adm.motherName || adm.fatherName,
+      busRouteTitle: bus ? `${bus.routeTitle} (${bus.id})` : undefined,
+      barcodeNumber: `CHA-2026-${adm.admissionNo}`,
+      qrPayload: '',
+      issueDate: adm.admissionDate || '2025-09-01',
+      expiryDate: '2026-07-30',
+      status: adm.status === 'Active' ? 'valid' : 'expired',
+      photoUrl: adm.photoUrl || '',
+      nationalOrRegionalId: adm.nationalIdAadhaar || adm.registrationNo
+    };
+    draft.qrPayload = buildIdQrPayload(draft);
+    return draft;
+  }
+
+  return null;
+}
+
+export function getAllSyncedIdCards(): SmartDigitalIdCard[] {
+  const stored = getStoredIdCards();
+  const users = getStoredUsers();
+  const staffList = getStoredStaffEmployees();
+  const admissions = getStoredEnterpriseAdmissions();
+
+  const cardMap = new Map<string, SmartDigitalIdCard>();
+  const normalizeName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  stored.forEach(c => {
+    cardMap.set(c.holderId, c);
+  });
+
+  // 1. Merge all Users (Students, Teachers, Admin, Employees — exclude parents & guests)
+  users.forEach(u => {
+    if (u.role === 'parent' || u.role === 'guest') return;
+    const existing = cardMap.get(u.id);
+    const fresh = buildSynthesizedCardFromSchoolRecords(u.id);
+    if (!fresh) return;
+    if (existing) {
+      const merged: SmartDigitalIdCard = {
+        ...fresh,
+        ...existing,
+        photoUrl: existing.photoUrl || fresh.photoUrl,
+        bloodType: existing.bloodType || fresh.bloodType,
+        parentGuardianName: existing.parentGuardianName || fresh.parentGuardianName,
+        busRouteTitle: existing.busRouteTitle || fresh.busRouteTitle,
+        nationalOrRegionalId: existing.nationalOrRegionalId || fresh.nationalOrRegionalId,
+        employeeCode: existing.employeeCode || fresh.employeeCode
+      };
+      merged.qrPayload = existing.qrPayload || buildIdQrPayload(merged);
+      cardMap.set(u.id, merged);
+    } else {
+      cardMap.set(u.id, fresh);
+    }
+  });
+
+  // 2. Merge all Staff & Faculty Employees from Payroll/HR Roster
+  staffList.forEach(emp => {
+    // Check if this employee corresponds to an existing User ID card (e.g. user "1" Director or user "153" Teacher)
+    const matchedUser = users.find(
+      u =>
+        u.role !== 'parent' &&
+        u.role !== 'guest' &&
+        (u.systemId === emp.employeeId ||
+          (emp.email && u.email && emp.email.toLowerCase() === u.email.toLowerCase()))
+    );
+    const targetHolderId = matchedUser ? matchedUser.id : emp.employeeId;
+    const existing = cardMap.get(targetHolderId) || cardMap.get(emp.employeeId);
+    const fresh = buildSynthesizedCardFromSchoolRecords(emp.employeeId);
+    if (!fresh) return;
+
+    if (existing) {
+      const merged: SmartDigitalIdCard = {
+        ...existing,
+        photoUrl: existing.photoUrl || emp.photoUrl || fresh.photoUrl,
+        bloodType: existing.bloodType || emp.bloodType || 'O+',
+        nationalOrRegionalId: existing.nationalOrRegionalId || fresh.nationalOrRegionalId,
+        employeeCode: existing.employeeCode || emp.employeeId
+      };
+      merged.qrPayload = existing.qrPayload || buildIdQrPayload(merged);
+      cardMap.set(existing.holderId, merged);
+    } else {
+      cardMap.set(emp.employeeId, fresh);
+    }
+  });
+
+  // 3. Merge any Enterprise Admissions students not already matched by name or ID
+  admissions.forEach(adm => {
+    const alreadyExists = Array.from(cardMap.values()).some(
+      c =>
+        c.holderId === adm.admissionNo ||
+        c.holderId === adm.registrationNo ||
+        normalizeName(c.fullName) === normalizeName(adm.fullName)
+    );
+    if (!alreadyExists) {
+      const fresh = buildSynthesizedCardFromSchoolRecords(adm.admissionNo);
+      if (fresh) cardMap.set(adm.admissionNo, fresh);
+    }
+  });
+
+  const orderWeight: Record<SmartDigitalIdCard['cardType'], number> = {
+    staff: 1,
+    teacher: 2,
+    student: 3
+  };
+
+  return Array.from(cardMap.values()).sort((a, b) => {
+    const diff = orderWeight[a.cardType] - orderWeight[b.cardType];
+    if (diff !== 0) return diff;
+    return a.fullName.localeCompare(b.fullName);
+  });
+}
+
+export function refreshIdCardFromRecords(holderId: string): SmartDigitalIdCard | null {
+  const existing = getStoredIdCards().find(c => c.holderId === holderId);
+  const fresh = buildSynthesizedCardFromSchoolRecords(holderId);
+  if (!fresh) return existing || null;
+  const merged: SmartDigitalIdCard = {
+    ...fresh,
+    id: existing?.id || fresh.id,
+    // Keep uploaded custom photo (data URL) if present, otherwise take freshest photoUrl
+    photoUrl: existing?.photoUrl?.startsWith('data:')
+      ? existing.photoUrl
+      : fresh.photoUrl || existing?.photoUrl || ''
+  };
+  merged.qrPayload = buildIdQrPayload(merged);
+  saveIdCard(merged);
+  return merged;
+}
+
+export function updateIdCardPhotoAndInfo(
+  holderId: string,
+  patch: Partial<SmartDigitalIdCard>,
+  seedCard?: SmartDigitalIdCard
+): SmartDigitalIdCard {
+  const all = getAllSyncedIdCards();
+  const current =
+    all.find(c => c.holderId === holderId) ||
+    seedCard ||
+    buildSynthesizedCardFromSchoolRecords(holderId) || {
+      id: `IDC-${holderId}`,
+      cardType: 'student',
+      holderId,
+      fullName: patch.fullName || 'Chilimo Member',
+      role: patch.role || 'Barataa (Student)',
+      gradeOrDept: patch.gradeOrDept || 'Burayu Campus',
+      academicYear: '2025/2026 (2018 A.L.I)',
+      bloodType: 'O+',
+      emergencyPhone: CHILIMO_INFO.phone,
+      barcodeNumber: `CHA-2026-${holderId}`,
+      qrPayload: '',
+      issueDate: new Date().toISOString().split('T')[0],
+      expiryDate: '2026-07-30',
+      status: 'valid',
+      photoUrl: ''
+    };
+
+  const updated: SmartDigitalIdCard = {
+    ...current,
+    ...patch
+  };
+  updated.qrPayload = buildIdQrPayload(updated);
+  saveIdCard(updated);
+
+  // Sync photoUrl & core profile info back to UserAccount & StaffEmployeeRecord & EnterpriseAdmissions
+  const normalizeName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const users = getStoredUsers();
+  let usersChanged = false;
+  const nextUsers = users.map(u => {
+    if (
+      u.id === holderId ||
+      u.systemId === holderId ||
+      (updated.employeeCode && u.systemId === updated.employeeCode)
+    ) {
+      usersChanged = true;
+      return {
+        ...u,
+        photoUrl: patch.photoUrl !== undefined ? patch.photoUrl : u.photoUrl,
+        name: patch.fullName || u.name,
+        phone: patch.emergencyPhone || u.phone
+      };
+    }
+    return u;
+  });
+  if (usersChanged) saveAllUsers(nextUsers);
+
+  const staff = getStoredStaffEmployees();
+  let staffChanged = false;
+  const nextStaff = staff.map(s => {
+    if (
+      s.employeeId === holderId ||
+      s.id === holderId ||
+      (updated.employeeCode && s.employeeId === updated.employeeCode) ||
+      normalizeName(s.fullName) === normalizeName(updated.fullName)
+    ) {
+      staffChanged = true;
+      return {
+        ...s,
+        photoUrl: patch.photoUrl !== undefined ? patch.photoUrl : s.photoUrl,
+        bloodType: patch.bloodType || s.bloodType,
+        nationalOrRegionalId: patch.nationalOrRegionalId || s.nationalOrRegionalId,
+        phone: patch.emergencyPhone || s.phone
+      };
+    }
+    return s;
+  });
+  if (staffChanged) saveAllStaffEmployees(nextStaff);
+
+  const admissions = getStoredEnterpriseAdmissions();
+  let admChanged = false;
+  const nextAdms = admissions.map(a => {
+    if (
+      a.admissionNo === holderId ||
+      normalizeName(a.fullName) === normalizeName(updated.fullName)
+    ) {
+      admChanged = true;
+      return {
+        ...a,
+        photoUrl: patch.photoUrl !== undefined ? patch.photoUrl : a.photoUrl,
+        bloodGroup: patch.bloodType || a.bloodGroup
+      };
+    }
+    return a;
+  });
+  if (admChanged) saveItem(STORAGE_KEY_ENTERPRISE_ADMISSIONS, nextAdms);
+
+  appendSecurityAuditLog({
+    actorId: updated.holderId,
+    actorName: updated.fullName,
+    actorRole: updated.cardType,
+    category: 'gate_security',
+    action: patch.photoUrl ? 'ID_PHOTO_UPLOADED' : 'ID_CARD_UPDATED',
+    details: `${updated.holderId} · ${updated.gradeOrDept}`
+  });
+
+  return updated;
 }
 
 export function getIdCardByHolderId(holderId: string): SmartDigitalIdCard | undefined {
-  const list = getStoredIdCards();
+  const list = getAllSyncedIdCards();
   return list.find(c => c.holderId === holderId);
 }
 
@@ -3508,6 +3929,10 @@ export function saveReportCard(card: OfficialStudentReportCard): void {
     list.unshift(card);
   }
   localStorage.setItem(STORAGE_KEY_REPORT_CARDS, JSON.stringify(list));
+}
+
+export function saveAllReportCards(cards: OfficialStudentReportCard[]): void {
+  saveItem(STORAGE_KEY_REPORT_CARDS, cards);
 }
 
 export function getReportCardByStudentId(studentId: string): OfficialStudentReportCard | undefined {
@@ -4271,6 +4696,54 @@ export const CAMPUS_3D_HOTSPOTS: Campus3DHotspot[] = [
     leadPerson: "Fleet Supervisor (Obbo Alamu Tullu)",
     facilities: ["Dedicated Bus Bays", "Driver Rest Area", "Emergency Maintenance Spot", "Student Safe-Boarding Path"],
     operationalHours: "06:45 AM - 05:45 PM"
+  },
+  {
+    id: "admin_block",
+    nameOromo: "Waajjira Bulchiinsaa fi Faayinaansii (Admin & Bursar)",
+    nameEnglish: "Administration, Principal & Bursar Hall",
+    category: "admin",
+    cameraPosition: [-15, 11, 25],
+    cameraTarget: [-15, 4, 12],
+    description: "Waajjira Daarektaraa, kutaa galmee haaraa, kaffaltii Telebirr/Baankii fi tajaajila maamila hawaasaa kan itti hogganamu.",
+    leadPerson: "Geda Dadi (School Director)",
+    facilities: ["Principal & Vice Director Suite", "Registrar & ID Card Studio", "Bursar & Tuition Window", "Parent Consultation Lounge"],
+    operationalHours: "07:45 AM - 05:00 PM"
+  },
+  {
+    id: "kg_playland",
+    nameOromo: "Wiirtuu KG 1–3 fi Dirree Taphaa (KG Playland)",
+    nameEnglish: "Kindergarten Studio & Highland Playground",
+    category: "kg",
+    cameraPosition: [-36, 10, 22],
+    cameraTarget: [-29, 3, 12],
+    description: "Gamoo bareedaa daa'imman KG 1–3 Qubee fi lakkoofsa taphaan itti baratan, dirree taphaa fi boqonnaa nageenya guutuu qabu.",
+    leadPerson: "Adde Senait Bekele (KG Head)",
+    facilities: ["KG 1–3 Color Classrooms", "Safety Swings & Slide Tower", "Qubee Storytelling Corner", "Soft Turf Sandpit"],
+    operationalHours: "08:00 AM - 03:45 PM"
+  },
+  {
+    id: "cafeteria_clinic",
+    nameOromo: "Mana Nyaataa fi Kilinika Barattootaa (Dining & Clinic)",
+    nameEnglish: "Hygienic Cafeteria & First-Aid Clinic",
+    category: "cafeteria",
+    cameraPosition: [36, 10, 22],
+    cameraTarget: [29, 3, 12],
+    description: "Galma nyaata qulqulluu alarjii barattootaa eegu, buufata bishaan qulqulluu fi kilinika yaala jalqabaa narsiin hogganamu.",
+    leadPerson: "Nurse Tigist T. & Kitchen Lead",
+    facilities: ["Allergy-Safe Dining Hall", "Purified Water Station", "First-Aid & Isolation Clinic", "Outdoor Garden Tables"],
+    operationalHours: "07:30 AM - 04:30 PM"
+  },
+  {
+    id: "odaa_amphitheater",
+    nameOromo: "Galma Odaa fi Waltajjii Aadaa (Odaa Amphitheater)",
+    nameEnglish: "Odaa Cultural Plaza & Assembly Amphitheater",
+    category: "auditorium",
+    cameraPosition: [0, 14, -4],
+    cameraTarget: [0, 3, -14],
+    description: "Waltajjii hiriira ganamaa, ayyaana aadaa Oromoo, marii maatii WBG/PTA fi sirna badhaasa barattootaa itti gaggeeffamu.",
+    leadPerson: "Student Council & Cultural Guild",
+    facilities: ["Semicircular Stone Tiers", "Odaa Canopy Plaza", "Open-Air Podium & Audio", "Graduation & Fair Stage"],
+    operationalHours: "07:45 AM - 05:30 PM"
   }
 ];
 
@@ -4858,20 +5331,11 @@ const STORAGE_KEY_STAFF = 'chilimo_staff_employees_v1';
 const STORAGE_KEY_PAYROLL = 'chilimo_payroll_slips_v1';
 
 export function getStoredStaffEmployees(): StaffEmployeeRecord[] {
-  const data = localStorage.getItem(STORAGE_KEY_STAFF);
-  if (!data) {
-    localStorage.setItem(STORAGE_KEY_STAFF, JSON.stringify(INITIAL_STAFF_EMPLOYEES));
-    return INITIAL_STAFF_EMPLOYEES;
-  }
-  try {
-    return JSON.parse(data);
-  } catch {
-    return INITIAL_STAFF_EMPLOYEES;
-  }
+  return loadOrSeed<StaffEmployeeRecord[]>(STORAGE_KEY_STAFF, INITIAL_STAFF_EMPLOYEES);
 }
 
 export function saveAllStaffEmployees(staff: StaffEmployeeRecord[]): void {
-  localStorage.setItem(STORAGE_KEY_STAFF, JSON.stringify(staff));
+  saveItem(STORAGE_KEY_STAFF, staff);
 }
 
 export function getStoredPayrollSlips(): StaffPayrollSlip[] {
@@ -5291,7 +5755,7 @@ export const INITIAL_ENTERPRISE_ADMISSIONS: EnterpriseAdmissionFormData[] = [
     bloodGroup: "O+",
     nationalIdAadhaar: "ETH-FAYDA-982710492812",
     pinCode: "1000",
-    photoUrl: "/assets/aistudio/Chilimo_Academy_Crest_Emblem__1__1e3fdd6e.png",
+    photoUrl: "/assets/aistudio/Chilimo_Academy_Crest_Emblem_b78c2cb4.png",
     classApplied: "Grade 7",
     section: "B",
     status: "Active",
@@ -5328,7 +5792,7 @@ export const INITIAL_ENTERPRISE_ADMISSIONS: EnterpriseAdmissionFormData[] = [
     bloodGroup: "A+",
     nationalIdAadhaar: "ETH-FAYDA-849201948201",
     pinCode: "1000",
-    photoUrl: "/assets/aistudio/Chilimo_Academy_Crest_Emblem__1__1e3fdd6e.png",
+    photoUrl: "/assets/aistudio/Chilimo_Academy_Crest_Emblem_b78c2cb4.png",
     classApplied: "Grade 6",
     section: "A",
     status: "Active",
@@ -5357,27 +5821,18 @@ export const INITIAL_ENTERPRISE_ADMISSIONS: EnterpriseAdmissionFormData[] = [
 const STORAGE_KEY_ENTERPRISE_ADMISSIONS = 'chilimo_enterprise_admissions_v1';
 
 export function getStoredEnterpriseAdmissions(): EnterpriseAdmissionFormData[] {
-  const data = localStorage.getItem(STORAGE_KEY_ENTERPRISE_ADMISSIONS);
-  if (!data) {
-    localStorage.setItem(STORAGE_KEY_ENTERPRISE_ADMISSIONS, JSON.stringify(INITIAL_ENTERPRISE_ADMISSIONS));
-    return INITIAL_ENTERPRISE_ADMISSIONS;
-  }
-  try {
-    return JSON.parse(data);
-  } catch {
-    return INITIAL_ENTERPRISE_ADMISSIONS;
-  }
+  return loadOrSeed<EnterpriseAdmissionFormData[]>(STORAGE_KEY_ENTERPRISE_ADMISSIONS, INITIAL_ENTERPRISE_ADMISSIONS);
 }
 
 export function saveEnterpriseAdmission(admission: EnterpriseAdmissionFormData): void {
-  const current = getStoredEnterpriseAdmissions();
+  const current = [...getStoredEnterpriseAdmissions()];
   const existingIdx = current.findIndex(a => a.admissionNo === admission.admissionNo);
   if (existingIdx >= 0) {
     current[existingIdx] = admission;
   } else {
     current.unshift(admission);
   }
-  localStorage.setItem(STORAGE_KEY_ENTERPRISE_ADMISSIONS, JSON.stringify(current));
+  saveItem(STORAGE_KEY_ENTERPRISE_ADMISSIONS, current);
 }
 
 // =========================================================================
@@ -5716,4 +6171,3972 @@ export function resolvePasswordResetRequest(params: {
   saveItem(STORAGE_KEY_PASSWORD_RESETS, list);
   return { ok: true, requests: list };
 }
+
+// ==========================================
+// 26. PARENT-TEACHER MEETING (PTM) SLOTS
+// ==========================================
+const PTM_SLOTS_KEY = 'cha_ptm_slots_v1';
+
+export const INITIAL_PTM_SLOTS: ParentTeacherMeetingSlot[] = [
+  {
+    id: 'PTM-2026-01',
+    teacherId: '153',
+    teacherName: 'Barsiisaa Chala Worku',
+    subjectOrDept: 'Afaan Oromoo & General Science (Grade 7–8)',
+    meetingDate: '2026-11-27',
+    timeSlot: '09:00 AM - 09:20 AM',
+    mode: 'In-Person (Burayu Campus)',
+    roomOrLocation: 'Faculty Consultation Room 1',
+    status: 'booked',
+    bookedByParentId: '163',
+    bookedByParentName: 'Aaddee Aster Tolera',
+    bookedByParentPhone: '0912305111',
+    studentId: '151',
+    studentName: 'Biqila Tolera Gemeda',
+    topicNote: 'Grade 7 Semester 1 lab performance & Grade 8 ministry prep.'
+  },
+  {
+    id: 'PTM-2026-02',
+    teacherId: '153',
+    teacherName: 'Barsiisaa Chala Worku',
+    subjectOrDept: 'Afaan Oromoo & General Science (Grade 7–8)',
+    meetingDate: '2026-11-27',
+    timeSlot: '09:30 AM - 09:50 AM',
+    mode: 'In-Person (Burayu Campus)',
+    roomOrLocation: 'Faculty Consultation Room 1',
+    status: 'available'
+  },
+  {
+    id: 'PTM-2026-03',
+    teacherId: '154',
+    teacherName: 'Ato Getachew Alemu',
+    subjectOrDept: 'Mathematics Department (Grades 6–8)',
+    meetingDate: '2026-11-28',
+    timeSlot: '10:30 AM - 10:50 AM',
+    mode: 'Phone / Video Call',
+    roomOrLocation: '0912305111 / Direct Parent Line',
+    status: 'available'
+  },
+  {
+    id: 'PTM-2026-04',
+    teacherId: '156',
+    teacherName: 'Adde Senait Bekele',
+    subjectOrDept: 'Early Childhood & Primary (KG 2 – Grade 1)',
+    meetingDate: '2026-11-28',
+    timeSlot: '02:00 PM - 02:20 PM',
+    mode: 'In-Person (Burayu Campus)',
+    roomOrLocation: 'KG Parent Lounge',
+    status: 'completed',
+    bookedByParentId: '164',
+    bookedByParentName: 'Obbo Hundessa Gudeta',
+    bookedByParentPhone: '0911458822',
+    studentId: 'KG-101',
+    studentName: 'Caaltuu Hundessa Gudeta',
+    topicNote: 'Qubee phonics fluency & afternoon rest progress.',
+    teacherSummary: 'Caaltuun Qubee A–Z sirriitti dubbifti; hirmaannaan daree baay’ee gaariidha.'
+  }
+];
+
+export function getStoredPtmSlots(): ParentTeacherMeetingSlot[] {
+  return loadOrSeed<ParentTeacherMeetingSlot[]>(PTM_SLOTS_KEY, INITIAL_PTM_SLOTS);
+}
+
+export function saveAllPtmSlots(slots: ParentTeacherMeetingSlot[]): void {
+  saveItem(PTM_SLOTS_KEY, slots);
+}
+
+export function createPtmSlot(input: Omit<ParentTeacherMeetingSlot, 'id' | 'status'>): ParentTeacherMeetingSlot[] {
+  const list = getStoredPtmSlots();
+  const next: ParentTeacherMeetingSlot = {
+    ...input,
+    id: `PTM-${Date.now().toString().slice(-6)}`,
+    status: 'available'
+  };
+  const updated = [next, ...list];
+  saveAllPtmSlots(updated);
+  return updated;
+}
+
+export function bookPtmSlot(params: {
+  slotId: string;
+  parentId: string;
+  parentName: string;
+  parentPhone?: string;
+  studentId?: string;
+  studentName?: string;
+  topicNote?: string;
+}): { ok: boolean; slots: ParentTeacherMeetingSlot[]; message: string } {
+  const list = getStoredPtmSlots();
+  const idx = list.findIndex((s) => s.id === params.slotId);
+  if (idx === -1) return { ok: false, slots: list, message: 'Meeting slot not found.' };
+  if (list[idx].status !== 'available') {
+    return { ok: false, slots: list, message: 'This consultation slot is already booked.' };
+  }
+  list[idx] = {
+    ...list[idx],
+    status: 'booked',
+    bookedByParentId: params.parentId,
+    bookedByParentName: params.parentName,
+    bookedByParentPhone: params.parentPhone || '',
+    studentId: params.studentId,
+    studentName: params.studentName,
+    topicNote: params.topicNote?.trim() || 'Academic & conduct review'
+  };
+  saveAllPtmSlots(list);
+  return {
+    ok: true,
+    slots: list,
+    message: `Meeting booked with ${list[idx].teacherName} on ${list[idx].meetingDate} (${list[idx].timeSlot}).`
+  };
+}
+
+export function cancelPtmBooking(slotId: string): ParentTeacherMeetingSlot[] {
+  const list = getStoredPtmSlots().map((s) =>
+    s.id === slotId
+      ? {
+          ...s,
+          status: 'available' as const,
+          bookedByParentId: undefined,
+          bookedByParentName: undefined,
+          bookedByParentPhone: undefined,
+          studentId: undefined,
+          studentName: undefined,
+          topicNote: undefined
+        }
+      : s
+  );
+  saveAllPtmSlots(list);
+  return list;
+}
+
+export function updatePtmSlotStatus(
+  slotId: string,
+  status: ParentTeacherMeetingSlot['status'],
+  teacherSummary?: string
+): ParentTeacherMeetingSlot[] {
+  const list = getStoredPtmSlots().map((s) =>
+    s.id === slotId
+      ? {
+          ...s,
+          status,
+          teacherSummary: teacherSummary !== undefined ? teacherSummary : s.teacherSummary
+        }
+      : s
+  );
+  saveAllPtmSlots(list);
+  return list;
+}
+
+export function deletePtmSlot(slotId: string): ParentTeacherMeetingSlot[] {
+  const list = getStoredPtmSlots().filter((s) => s.id !== slotId);
+  saveAllPtmSlots(list);
+  return list;
+}
+
+// ==========================================
+// 27. LIVE GATE CHECK-IN & ATTENDANCE SYNC
+// ==========================================
+export function recordLiveGateCheckIn(params: {
+  card: SmartDigitalIdCard;
+  scanType: GateScanLog['scanType'];
+  gateLocation: string;
+}): {
+  log: GateScanLog;
+  clearedPayment: boolean;
+  isLate: boolean;
+  statusMessage: string;
+} {
+  const { card, scanType, gateLocation } = params;
+  const bills = getStoredBills();
+  const hasUnpaid =
+    card.cardType === 'student' &&
+    bills.some((b) => b.studentId === card.holderId && b.status === 'unpaid');
+  const clearedPayment = !hasUnpaid;
+  const now = new Date();
+  const minutesOfDay = now.getHours() * 60 + now.getMinutes();
+  const isLate = scanType === 'gate_entry' && minutesOfDay > 8 * 60 + 15;
+
+  const isRevoked = card.status === 'revoked' || card.status === 'expired';
+  const scanStatus: GateScanLog['status'] = isRevoked
+    ? 'denied'
+    : !clearedPayment || isLate
+    ? 'flagged'
+    : 'granted';
+
+  const statusMessage = isRevoked
+    ? `DENIED: ID Card ${card.status.toUpperCase()} — Please report to Burayu Admin Office.`
+    : !clearedPayment
+    ? `ENTRY RECORDED (FEE ALERT): ${card.fullName} checked in; unpaid school bill flagged.`
+    : isLate
+    ? `LATE ARRIVAL RECORDED (${now.toTimeString().slice(0, 5)}): ${card.fullName} arrived after 08:15 AM.`
+    : `VERIFIED & CLEARED: ${card.fullName} (${card.gradeOrDept}) checked ${scanType === 'gate_exit' ? 'out' : 'in'} cleanly.`;
+
+  const log = recordGateScan({
+    cardHolderId: card.holderId,
+    cardHolderName: card.fullName,
+    role: card.role,
+    gradeOrDept: card.gradeOrDept,
+    scanType,
+    gateLocation,
+    status: scanStatus,
+    notes: statusMessage,
+    paymentClearance: clearedPayment ? 'cleared' : 'fee_due'
+  });
+
+  // Update daily attendance tracker on student gate entry
+  if (!isRevoked && card.cardType === 'student' && scanType === 'gate_entry') {
+    const todayStr = now.toISOString().slice(0, 10);
+    const dayName = now.toLocaleDateString('en-US', { weekday: 'short' });
+    const records = getStoredAttendanceRecords();
+    const existingIdx = records.findIndex((r) => r.date === todayStr);
+    const attStatus: StudentAttendanceRecord['status'] = isLate ? 'late' : 'present';
+    const nextEntry: StudentAttendanceRecord = {
+      date: todayStr,
+      dayName,
+      status: attStatus,
+      remarks: `${card.fullName} · QR Gate Check-In (${now.toTimeString().slice(0, 5)})`
+    };
+    if (existingIdx >= 0) {
+      records[existingIdx] = nextEntry;
+    } else {
+      records.unshift(nextEntry);
+    }
+    saveAllAttendanceRecords(records);
+  }
+
+  // Broadcast live gate check-in notification
+  if (!isRevoked) {
+    const notifs = getStoredNotifications();
+    const notif: AppNotification = {
+      id: `NTF-GATE-${Date.now().toString().slice(-5)}`,
+      eventType: 'notice_board',
+      title: `Gate ${scanType === 'gate_exit' ? 'Exit' : 'Check-In'}: ${card.fullName}`,
+      message: `${card.fullName} (${card.gradeOrDept}) scanned at ${gateLocation} at ${now.toTimeString().slice(0, 5)}.`,
+      createdAt: `${now.toTimeString().slice(0, 5)} · ${now.toISOString().slice(0, 10)}`,
+      priority: isLate ? 'urgent' : 'normal',
+      targetAudience: card.cardType === 'student' ? 'parents' : 'admin',
+      readByKeys: []
+    };
+    saveAllNotifications([notif, ...notifs.slice(0, 39)]);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+    }
+  }
+
+  return { log, clearedPayment, isLate, statusMessage };
+}
+
+// ==========================================
+// 28. BULK CSV IMPORT HELPERS
+// ==========================================
+export function bulkImportUsersAndIdCards(rows: Array<{
+  id: string;
+  name: string;
+  role: 'student' | 'teacher' | 'employee';
+  departmentOrGrade: string;
+  phone: string;
+  email?: string;
+  bloodType?: string;
+}>): { createdCount: number; updatedCount: number } {
+  const users = getStoredUsers();
+  const cards = getStoredIdCards();
+  const today = new Date().toISOString().slice(0, 10);
+  let createdCount = 0;
+  let updatedCount = 0;
+
+  for (const row of rows) {
+    const cleanId = row.id.trim();
+    const cleanName = row.name.trim();
+    if (!cleanId || !cleanName) continue;
+
+    const existingUserIdx = users.findIndex((u) => u.id === cleanId);
+    const email =
+      row.email?.trim() ||
+      `${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '.')}.${cleanId}@chilimo.edu.et`;
+
+    const account: UserAccount = {
+      id: cleanId,
+      systemId:
+        existingUserIdx >= 0 && users[existingUserIdx].systemId
+          ? users[existingUserIdx].systemId
+          : `CHA-USR-${cleanId}`,
+      name: cleanName,
+      email,
+      role: row.role,
+      status: 'active',
+      dateCreated: existingUserIdx >= 0 ? users[existingUserIdx].dateCreated : today,
+      departmentOrGrade: row.departmentOrGrade.trim() || (row.role === 'student' ? 'Grade 7' : 'General Faculty'),
+      password: existingUserIdx >= 0 ? users[existingUserIdx].password || '123' : '123',
+      phone: row.phone.trim() || '0912305111',
+      photoUrl: existingUserIdx >= 0 ? users[existingUserIdx].photoUrl : undefined
+    };
+
+    if (existingUserIdx >= 0) {
+      users[existingUserIdx] = account;
+      updatedCount++;
+    } else {
+      users.push(account);
+      createdCount++;
+    }
+
+    const cardType: SmartDigitalIdCard['cardType'] =
+      row.role === 'student' ? 'student' : row.role === 'teacher' ? 'teacher' : 'staff';
+    const cardIdx = cards.findIndex((c) => c.holderId === cleanId);
+    const baseCard: SmartDigitalIdCard = {
+      id: cardIdx >= 0 ? cards[cardIdx].id : `ID-${cleanId}`,
+      cardType,
+      holderId: cleanId,
+      fullName: cleanName,
+      role: row.role === 'student' ? 'Student (Barataa)' : row.role === 'teacher' ? 'Teacher (Barsiisaa)' : 'Staff (Hojjataa)',
+      gradeOrDept: account.departmentOrGrade || 'Burayu Campus',
+      academicYear: '2025/2026 (2018 A.L.I)',
+      bloodType: row.bloodType?.trim() || (cardIdx >= 0 ? cards[cardIdx].bloodType : 'O+'),
+      emergencyPhone: account.phone || CHILIMO_INFO.phone,
+      barcodeNumber: `CHA-2026-${cardType === 'student' ? 'STU' : cardType === 'teacher' ? 'TCH' : 'STF'}-${cleanId}`,
+      qrPayload: '',
+      issueDate: cardIdx >= 0 ? cards[cardIdx].issueDate : today,
+      expiryDate: cardType === 'student' ? '2026-07-30' : '2028-08-31',
+      status: 'valid',
+      photoUrl: cardIdx >= 0 ? cards[cardIdx].photoUrl : account.photoUrl || ''
+    };
+    baseCard.qrPayload = buildIdQrPayload(baseCard);
+    if (cardIdx >= 0) {
+      cards[cardIdx] = baseCard;
+    } else {
+      cards.unshift(baseCard);
+    }
+  }
+
+  saveAllUsers(users);
+  saveItem(STORAGE_KEY_ID_CARDS, cards);
+  appendSecurityAuditLog({
+    actorId: 'admin',
+    actorName: 'School Administrator',
+    actorRole: 'admin',
+    category: 'admissions',
+    action: 'BULK_CSV_USER_IMPORT',
+    details: `Bulk CSV import processed: ${createdCount} created, ${updatedCount} updated.`
+  });
+  return { createdCount, updatedCount };
+}
+
+export function bulkImportReportCardMarks(rows: Array<{
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  subjectCode: string;
+  subjectName: string;
+  teacherName: string;
+  quizScore: number;
+  midtermScore: number;
+  finalScore: number;
+}>): { updatedCardsCount: number; updatedEntriesCount: number } {
+  const bySubject = new Map<string, typeof rows>();
+  for (const r of rows) {
+    if (!r.studentId.trim() || !r.subjectName.trim()) continue;
+    const key = `${r.subjectCode.trim()}||${r.subjectName.trim()}||${r.gradeLevel.trim()}||${r.teacherName.trim()}`;
+    const bucket = bySubject.get(key) || [];
+    bucket.push(r);
+    bySubject.set(key, bucket);
+  }
+
+  let updatedEntriesCount = 0;
+  for (const [, group] of bySubject.entries()) {
+    const first = group[0];
+    const res = commitTeacherSubjectGradesToReportCards({
+      subjectCode: first.subjectCode.trim() || 'SUB-101',
+      subjectName: first.subjectName.trim(),
+      teacherName: first.teacherName.trim() || 'Faculty Staff',
+      gradeLevel: first.gradeLevel.trim() || 'Grade 7',
+      entries: group.map((g) => ({
+        studentId: g.studentId.trim(),
+        studentName: g.studentName.trim() || `Student ${g.studentId}`,
+        quiz: g.quizScore,
+        midterm: g.midtermScore,
+        final: g.finalScore
+      }))
+    });
+    updatedEntriesCount += res.updatedCount;
+  }
+
+  appendSecurityAuditLog({
+    actorId: 'admin',
+    actorName: 'School Administrator',
+    actorRole: 'admin',
+    category: 'academics',
+    action: 'BULK_CSV_MARKS_IMPORT',
+    details: `Imported ${updatedEntriesCount} subject mark rows into report cards.`
+  });
+
+  return {
+    updatedCardsCount: bySubject.size,
+    updatedEntriesCount
+  };
+}
+
+// ==========================================
+// 29. CLASSROOM SEAT MAP & VISUAL ROLL-CALL
+// ==========================================
+const STORAGE_KEY_SEAT_LAYOUTS = 'cha_seat_layouts_v1';
+
+const INITIAL_SEAT_LAYOUTS: ClassroomSeatLayout[] = [
+  {
+    gradeLevel: 'Grade 7',
+    roomName: 'Room 14 · Block B (Burayu Campus)',
+    rows: 4,
+    cols: 5,
+    updatedAt: '2026-11-24 08:05',
+    updatedBy: 'Chala Deressa',
+    seats: [
+      { seatIndex: 0, studentId: '151', studentName: 'Biqila Tolera Gemeda', attendanceToday: 'present' },
+      { seatIndex: 1, studentId: '152', studentName: 'Dabala Galata', attendanceToday: 'present' },
+      { seatIndex: 2, studentId: '154', studentName: 'Lensa Tadesse', attendanceToday: 'present' },
+      { seatIndex: 3, studentId: '155', studentName: 'Bontu Gudeta', attendanceToday: 'late' },
+      { seatIndex: 4, studentId: '156', studentName: 'Dawit Bekele', attendanceToday: 'present' }
+    ]
+  },
+  {
+    gradeLevel: 'Grade 8',
+    roomName: 'Room 18 · Block C (Exam Wing)',
+    rows: 4,
+    cols: 5,
+    updatedAt: '2026-11-24 08:10',
+    updatedBy: 'Geda Dadi (School Director & Admin)',
+    seats: [
+      { seatIndex: 0, studentId: '157', studentName: 'Chaltu Merga', attendanceToday: 'present' },
+      { seatIndex: 1, studentId: '158', studentName: 'Abdi Fikadu', attendanceToday: 'present' }
+    ]
+  }
+];
+
+export function getStoredSeatLayouts(): ClassroomSeatLayout[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_SEAT_LAYOUTS);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY_SEAT_LAYOUTS, JSON.stringify(INITIAL_SEAT_LAYOUTS));
+      return INITIAL_SEAT_LAYOUTS;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : INITIAL_SEAT_LAYOUTS;
+  } catch {
+    return INITIAL_SEAT_LAYOUTS;
+  }
+}
+
+export function saveAllSeatLayouts(layouts: ClassroomSeatLayout[]): void {
+  saveItem(STORAGE_KEY_SEAT_LAYOUTS, layouts);
+}
+
+export function saveClassroomSeatLayout(layout: ClassroomSeatLayout): ClassroomSeatLayout[] {
+  const existing = getStoredSeatLayouts();
+  const idx = existing.findIndex((l) => l.gradeLevel === layout.gradeLevel);
+  const next =
+    idx >= 0
+      ? existing.map((item, i) => (i === idx ? layout : item))
+      : [layout, ...existing];
+  saveAllSeatLayouts(next);
+  return next;
+}
+
+export function commitSeatMapRollCall(
+  layout: ClassroomSeatLayout,
+  recordedBy: string
+): { savedCount: number; alertedStudents: AbsenceStreakRecord[] } {
+  saveClassroomSeatLayout(layout);
+  const records = getStoredAttendanceRecords();
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const dayName = new Date().toLocaleDateString('en-US', { weekday: 'short' });
+  const occupied = layout.seats.filter((s) => s.studentId);
+  const presentCount = occupied.filter((s) => (s.attendanceToday || 'present') === 'present').length;
+  const lateCount = occupied.filter((s) => s.attendanceToday === 'late').length;
+  const absentCount = occupied.filter((s) => s.attendanceToday === 'absent').length;
+
+  const summaryStatus: StudentAttendanceRecord['status'] =
+    absentCount > occupied.length / 2 ? 'absent' : lateCount > 0 && presentCount === 0 ? 'late' : 'present';
+
+  const summaryRemark = `${layout.gradeLevel} Seat Roll-Call (${layout.roomName}): ${presentCount} Present, ${lateCount} Late, ${absentCount} Absent · By ${recordedBy}`;
+  const idx = records.findIndex(
+    (r) => r.date === todayStr && (r.remarks || '').includes(`${layout.gradeLevel} Seat Roll-Call`)
+  );
+  const entry: StudentAttendanceRecord = {
+    date: todayStr,
+    dayName,
+    status: summaryStatus,
+    remarks: summaryRemark
+  };
+  if (idx >= 0) {
+    records[idx] = entry;
+  } else {
+    records.unshift(entry);
+  }
+  saveAllAttendanceRecords(records);
+
+  appendSecurityAuditLog({
+    actorId: 'faculty',
+    actorName: recordedBy,
+    actorRole: 'teacher',
+    category: 'academics',
+    action: 'SEAT_MAP_ROLL_CALL',
+    details: summaryRemark
+  });
+
+  const alerted = processConsecutiveAbsenceAlerts(
+    occupied.map((s) => ({
+      studentId: s.studentId,
+      studentName: s.studentName,
+      gradeLevel: layout.gradeLevel,
+      status: (s.attendanceToday || 'present') as 'present' | 'absent' | 'late' | 'permission'
+    })),
+    recordedBy
+  );
+
+  return { savedCount: occupied.length, alertedStudents: alerted } as {
+    savedCount: number;
+    alertedStudents: AbsenceStreakRecord[];
+  };
+}
+
+// ==========================================
+// 30. STUDENT INTERVENTIONS & EARLY-WARNING RADAR
+// ==========================================
+const STORAGE_KEY_INTERVENTIONS = 'cha_student_interventions_v1';
+
+const INITIAL_INTERVENTIONS: StudentInterventionRecord[] = [
+  {
+    id: 'INT-201',
+    studentId: '151',
+    studentName: 'Biqila Tolera Gemeda',
+    gradeLevel: 'Grade 7',
+    signalCategory: 'honors_track',
+    severity: 'commendation',
+    actionPlan: 'Nominated for Oromia Regional STEM Olympiad & Peer Math Mentoring Team.',
+    assignedBy: 'Chala Deressa',
+    createdAt: '2026-11-20',
+    status: 'in_progress',
+    parentNotified: true
+  },
+  {
+    id: 'INT-202',
+    studentId: '155',
+    studentName: 'Bontu Gudeta',
+    gradeLevel: 'Grade 7',
+    signalCategory: 'attendance',
+    severity: 'monitor',
+    actionPlan: 'Morning bus pickup adjustment checked with parent after two 08:20 AM gate arrivals.',
+    assignedBy: 'Geda Dadi (School Director & Admin)',
+    createdAt: '2026-11-22',
+    status: 'open',
+    parentNotified: true
+  }
+];
+
+export function getStoredInterventions(): StudentInterventionRecord[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_INTERVENTIONS);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY_INTERVENTIONS, JSON.stringify(INITIAL_INTERVENTIONS));
+      return INITIAL_INTERVENTIONS;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : INITIAL_INTERVENTIONS;
+  } catch {
+    return INITIAL_INTERVENTIONS;
+  }
+}
+
+export function saveAllInterventions(records: StudentInterventionRecord[]): void {
+  saveItem(STORAGE_KEY_INTERVENTIONS, records);
+}
+
+export function createStudentIntervention(
+  payload: Omit<StudentInterventionRecord, 'id' | 'createdAt' | 'status'>
+): StudentInterventionRecord[] {
+  const list = getStoredInterventions();
+  const nextItem: StudentInterventionRecord = {
+    ...payload,
+    id: `INT-${Date.now().toString().slice(-4)}`,
+    createdAt: new Date().toISOString().slice(0, 10),
+    status: 'open'
+  };
+  const updated = [nextItem, ...list];
+  saveAllInterventions(updated);
+
+  if (payload.parentNotified) {
+    const users = getStoredUsers();
+    const linkedParent = users.find(
+      (u) => u.role === 'parent' && u.studentIdLinked === payload.studentId
+    );
+    sendDirectMessage({
+      senderId: '1',
+      senderName: payload.assignedBy,
+      senderRole: 'teacher',
+      recipientId: linkedParent?.id || '163',
+      recipientName: linkedParent?.name || `Parent of ${payload.studentName}`,
+      recipientRole: 'parent',
+      studentIdLinked: payload.studentId,
+      studentName: payload.studentName,
+      subject: `Student Support & Progress Plan: ${payload.studentName}`,
+      messageText: `${payload.actionPlan} (Category: ${payload.signalCategory.toUpperCase()}). Please review inside the Parent Portal.`
+    });
+  }
+
+  return updated;
+}
+
+export function updateInterventionStatus(
+  id: string,
+  status: StudentInterventionRecord['status'],
+  resolutionNote?: string
+): StudentInterventionRecord[] {
+  const updated = getStoredInterventions().map((item) =>
+    item.id === id
+      ? {
+          ...item,
+          status,
+          resolutionNote: resolutionNote !== undefined ? resolutionNote : item.resolutionNote
+        }
+      : item
+  );
+  saveAllInterventions(updated);
+  return updated;
+}
+
+// ==========================================
+// 31. CAMPUS EVENTS HUB & RSVP SYSTEM
+// ==========================================
+const STORAGE_KEY_CAMPUS_EVENTS = 'cha_campus_events_v1';
+
+const INITIAL_CAMPUS_EVENTS: CampusEventItem[] = [
+  {
+    id: 'EVT-301',
+    title: 'Burayu Inter-School Science & STEM Innovation Fair',
+    titleOm: 'Agarsiisa Saayinsii fi Kalaqa Tekinooloojii',
+    category: 'science_fair',
+    eventDate: '2026-12-05',
+    timeRange: '09:00 AM - 02:30 PM',
+    venue: 'Chilimo Main Hall & Science Courtyard',
+    targetGrades: 'Grades 4–8',
+    organizer: 'STEM Faculty · Chala Deressa',
+    description:
+      'Students present solar irrigation models, water filtration prototypes, and Afaan Oromoo coding quizzes before parents and Burayu education judges.',
+    rsvps: [
+      {
+        userId: '151',
+        userName: 'Biqila Tolera Gemeda',
+        role: 'student',
+        attendanceMode: 'participant',
+        registeredAt: '2026-11-23'
+      },
+      {
+        userId: '163',
+        userName: 'Aster Tolera (Haadha Biqilaa)',
+        role: 'parent',
+        attendanceMode: 'attending',
+        registeredAt: '2026-11-23'
+      }
+    ]
+  },
+  {
+    id: 'EVT-302',
+    title: 'Oromo Cultural Heritage, Qubee & Art Exhibition Day',
+    titleOm: 'Ayyaana Aadaa, Qubee fi Ogbarruu Oromoo',
+    category: 'cultural_day',
+    eventDate: '2026-12-12',
+    timeRange: '08:30 AM - 01:00 PM',
+    venue: 'Green Campus Amphitheater (Burayu)',
+    targetGrades: 'KG 1–Grade 8 & Families',
+    organizer: 'Culture & Literacy Club',
+    description:
+      'Poetry recitations, traditional Gadaa heritage displays, KG Qubee songs, and family Buna ceremony hosted by students and parents.',
+    rsvps: []
+  },
+  {
+    id: 'EVT-303',
+    title: 'Grade 8 Oromia Regional Exam Readiness Workshop',
+    titleOm: 'Leenjii Qophii Qormaata Naannoo Kutaa 8ffaa',
+    category: 'exam_prep',
+    eventDate: '2026-12-19',
+    timeRange: '09:00 AM - 12:30 PM',
+    venue: 'Exam Block C · Hall 18',
+    targetGrades: 'Grade 8 & Parents',
+    organizer: 'Academic Directorate',
+    description:
+      'Joint parent-student diagnostic review of past Oromia Grade 8 mock scores, study timetables, and exam hall rules.',
+    rsvps: []
+  }
+];
+
+export function getStoredCampusEvents(): CampusEventItem[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_CAMPUS_EVENTS);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY_CAMPUS_EVENTS, JSON.stringify(INITIAL_CAMPUS_EVENTS));
+      return INITIAL_CAMPUS_EVENTS;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : INITIAL_CAMPUS_EVENTS;
+  } catch {
+    return INITIAL_CAMPUS_EVENTS;
+  }
+}
+
+export function saveAllCampusEvents(events: CampusEventItem[]): void {
+  saveItem(STORAGE_KEY_CAMPUS_EVENTS, events);
+}
+
+export function createCampusEvent(
+  eventData: Omit<CampusEventItem, 'id' | 'rsvps'>
+): CampusEventItem[] {
+  const nextEvent: CampusEventItem = {
+    ...eventData,
+    id: `EVT-${Date.now().toString().slice(-4)}`,
+    rsvps: []
+  };
+  const updated = [nextEvent, ...getStoredCampusEvents()];
+  saveAllCampusEvents(updated);
+  return updated;
+}
+
+export function toggleCampusEventRsvp(
+  eventId: string,
+  rsvp: Omit<CampusEventRsvp, 'registeredAt'>
+): { events: CampusEventItem[]; joined: boolean } {
+  const events = getStoredCampusEvents();
+  let joined = false;
+  const updated = events.map((ev) => {
+    if (ev.id !== eventId) return ev;
+    const exists = ev.rsvps.some((r) => r.userId === rsvp.userId);
+    if (exists) {
+      joined = false;
+      return { ...ev, rsvps: ev.rsvps.filter((r) => r.userId !== rsvp.userId) };
+    }
+    joined = true;
+    return {
+      ...ev,
+      rsvps: [
+        ...ev.rsvps,
+        {
+          ...rsvp,
+          registeredAt: new Date().toISOString().slice(0, 10)
+        }
+      ]
+    };
+  });
+  saveAllCampusEvents(updated);
+  return { events: updated, joined };
+}
+
+export function deleteCampusEvent(eventId: string): CampusEventItem[] {
+  const updated = getStoredCampusEvents().filter((e) => e.id !== eventId);
+  saveAllCampusEvents(updated);
+  return updated;
+}
+
+// ==========================================
+// 32. OFFICIAL CREDENTIAL & RECEIPT QR VERIFIER
+// ==========================================
+export interface CredentialVerificationResult {
+  found: boolean;
+  recordType: 'id_card' | 'application' | 'payment_receipt' | 'report_card' | 'none';
+  statusBadge: 'VERIFIED_ACTIVE' | 'PENDING' | 'REVOKED_OR_UNPAID' | 'NOT_FOUND';
+  title: string;
+  subtitle: string;
+  referenceCode: string;
+  holderName: string;
+  photoUrl?: string;
+  details: Array<{ label: string; value: string }>;
+}
+
+export function verifySchoolCredentialByQuery(rawQuery: string): CredentialVerificationResult {
+  const q = rawQuery.trim();
+  const qLower = q.toLowerCase();
+  if (!q) {
+    return {
+      found: false,
+      recordType: 'none',
+      statusBadge: 'NOT_FOUND',
+      title: 'No Verification Code Entered',
+      subtitle: 'Enter an ID number, QR payload, application code, or payment reference.',
+      referenceCode: '',
+      holderName: '',
+      details: []
+    };
+  }
+
+  // Extract ID from JSON QR payload if scanned directly from a Smart ID QR
+  let extractedToken = q;
+  try {
+    if (q.startsWith('{')) {
+      const parsed = JSON.parse(q);
+      extractedToken = String(parsed.id || parsed.holderId || parsed.barcode || parsed.code || q);
+    }
+  } catch {
+    // Plain text lookup
+  }
+  const tokenLower = extractedToken.toLowerCase();
+
+  const cards = getAllSyncedIdCards();
+  const matchedCard = cards.find(
+    (c) =>
+      c.holderId.toLowerCase() === tokenLower ||
+      c.id.toLowerCase() === tokenLower ||
+      c.barcodeNumber.toLowerCase() === tokenLower ||
+      c.fullName.toLowerCase() === qLower
+  );
+
+  if (matchedCard) {
+    const bills = getStoredBills().filter((b) => b.studentId === matchedCard.holderId);
+    const unpaidCount = bills.filter((b) => b.status === 'unpaid').length;
+    const rc = getStoredReportCards().find((r) => r.studentId === matchedCard.holderId);
+    return {
+      found: true,
+      recordType: 'id_card',
+      statusBadge: matchedCard.status === 'valid' ? 'VERIFIED_ACTIVE' : 'REVOKED_OR_UNPAID',
+      title: `Official Chilimo Academy Digital ID (${matchedCard.cardType.toUpperCase()})`,
+      subtitle: `${matchedCard.gradeOrDept} · ${matchedCard.academicYear}`,
+      referenceCode: matchedCard.barcodeNumber,
+      holderName: matchedCard.fullName,
+      photoUrl: matchedCard.photoUrl,
+      details: [
+        { label: 'Holder ID', value: matchedCard.holderId },
+        { label: 'Role', value: matchedCard.role },
+        { label: 'ID Validity', value: `${matchedCard.status.toUpperCase()} (Exp: ${matchedCard.expiryDate})` },
+        { label: 'Fee Clearance', value: unpaidCount === 0 ? 'Cleared (No Unpaid Bills)' : `${unpaidCount} Unpaid Bill(s)` },
+        ...(rc
+          ? [
+              {
+                label: 'Academic Standing',
+                value: `${rc.averagePercentage.toFixed(1)}% · Rank #${rc.classRank}/${rc.totalStudentsInClass} (${rc.status.toUpperCase()})`
+              }
+            ]
+          : [])
+      ]
+    };
+  }
+
+  const apps = getStoredApplications();
+  const matchedApp = apps.find(
+    (a) => a.id.toLowerCase() === tokenLower || a.fullName.toLowerCase() === qLower
+  );
+  if (matchedApp) {
+    return {
+      found: true,
+      recordType: 'application',
+      statusBadge: matchedApp.status === 'accepted' ? 'VERIFIED_ACTIVE' : 'PENDING',
+      title: 'Admission Application Registry',
+      subtitle: `${matchedApp.applicantType.toUpperCase()} · ${matchedApp.gradeOrSubject}`,
+      referenceCode: matchedApp.id,
+      holderName: matchedApp.fullName,
+      details: [
+        { label: 'Tracking Code', value: matchedApp.id },
+        { label: 'Current Stage', value: matchedApp.statusText.en },
+        { label: 'Submitted On', value: matchedApp.dateSubmitted },
+        { label: 'Phone', value: matchedApp.phone }
+      ]
+    };
+  }
+
+  const bills = getStoredBills();
+  const matchedBill = bills.find(
+    (b) =>
+      b.id.toLowerCase() === tokenLower ||
+      (b.paymentRef && b.paymentRef.toLowerCase() === tokenLower)
+  );
+  if (matchedBill) {
+    return {
+      found: true,
+      recordType: 'payment_receipt',
+      statusBadge: matchedBill.status === 'paid' ? 'VERIFIED_ACTIVE' : matchedBill.status === 'pending_approval' ? 'PENDING' : 'REVOKED_OR_UNPAID',
+      title: 'Official Bursar Invoice / Payment Receipt',
+      subtitle: `${matchedBill.billTitle} (${matchedBill.grade})`,
+      referenceCode: matchedBill.paymentRef || matchedBill.id,
+      holderName: matchedBill.studentName,
+      details: [
+        { label: 'Invoice ID', value: matchedBill.id },
+        { label: 'Amount', value: `${matchedBill.amount.toLocaleString()} ETB` },
+        { label: 'Status', value: matchedBill.status.toUpperCase() },
+        { label: 'Gateway / Ref', value: `${matchedBill.paymentGateway || 'School Bursar'} · ${matchedBill.paymentRef || '—'}` },
+        { label: 'Verified By', value: matchedBill.verifiedByAdmin || 'Awaiting Bursar Approval' }
+      ]
+    };
+  }
+
+  const rcs = getStoredReportCards();
+  const matchedRc = rcs.find(
+    (r) => r.studentId.toLowerCase() === tokenLower || r.studentName.toLowerCase() === qLower
+  );
+  if (matchedRc) {
+    return {
+      found: true,
+      recordType: 'report_card',
+      statusBadge: 'VERIFIED_ACTIVE',
+      title: 'Official Report Card & Academic Transcript Record',
+      subtitle: `${matchedRc.gradeLevel} · ${matchedRc.semester}`,
+      referenceCode: `CHA-RC-${matchedRc.studentId}`,
+      holderName: matchedRc.studentName,
+      details: [
+        { label: 'Student ID', value: matchedRc.studentId },
+        { label: 'Average Score', value: `${matchedRc.averagePercentage.toFixed(1)}%` },
+        { label: 'Class Rank', value: `#${matchedRc.classRank} of ${matchedRc.totalStudentsInClass}` },
+        { label: 'Report Status', value: `${matchedRc.status.toUpperCase()} · Conduct: ${matchedRc.conductGrade}` }
+      ]
+    };
+  }
+
+  return {
+    found: false,
+    recordType: 'none',
+    statusBadge: 'NOT_FOUND',
+    title: 'Record Not Found in Chilimo Registry',
+    subtitle: `No active ID, application, invoice, or report card matched "${extractedToken}".`,
+    referenceCode: extractedToken,
+    holderName: '',
+    details: []
+  };
+}
+
+// ==========================================
+// 33. TRILINGUAL STUDY LEXICON & FLASHCARDS
+// ==========================================
+const STORAGE_KEY_LEXICON = 'cha_study_lexicon_v1';
+
+const INITIAL_LEXICON_CARDS: StudyLexiconCard[] = [
+  {
+    id: 'LEX-01',
+    gradeLevel: 'Grade 7',
+    subject: 'General Science',
+    termOm: 'Fotosinteesisii',
+    termEn: 'Photosynthesis',
+    termAm: 'ፎቶሲንተሲስ (የዕፅዋት ምግብ ማዘጋጀት)',
+    pronunciationHint: 'fo-to-sin-the-sis',
+    exampleSentenceOm: 'Biqiltoonni ifa aduutti fayyadamuun fotosinteesisiin nyaata qopheeffatu.',
+    createdBy: 'Chala Deressa'
+  },
+  {
+    id: 'LEX-02',
+    gradeLevel: 'Grade 7',
+    subject: 'General Science',
+    termOm: 'Zaayilamii fi Filooyamii',
+    termEn: 'Xylem and Phloem',
+    termAm: 'ዛይለም እና ፍሎየም',
+    pronunciationHint: 'zai-lem and flo-em',
+    exampleSentenceOm: 'Zaayilamiin bishaan hidda irraa gara baalaatti geessa.',
+    createdBy: 'Chala Deressa'
+  },
+  {
+    id: 'LEX-03',
+    gradeLevel: 'Grade 7',
+    subject: 'Mathematics',
+    termOm: 'Walqixxummaa fi Reetii',
+    termEn: 'Ratio and Proportion',
+    termAm: 'ንፅፅር እና ተመጣጣኝነት',
+    pronunciationHint: 'ray-shee-oh and pro-por-shun',
+    exampleSentenceOm: 'Reetiin lakkoofsota lama walbira qabuuf tajaajila.',
+    createdBy: 'Chala Deressa'
+  },
+  {
+    id: 'LEX-04',
+    gradeLevel: 'Grade 6',
+    subject: 'Physics & Energy',
+    termOm: 'Anniisaa Elektirikii (V = I × R)',
+    termEn: 'Electrical Voltage & Resistance',
+    termAm: 'የኤሌክትሪክ ቮልቴጅ እና ተቃውሞ',
+    pronunciationHint: 'vol-tij and ree-zis-tans',
+    exampleSentenceOm: 'Seera Ohm keessatti qarqabni (Voltage) currisaafi ittiisa waliin baay’ata.',
+    createdBy: 'Chala Deressa'
+  },
+  {
+    id: 'LEX-05',
+    gradeLevel: 'Grade 4',
+    subject: 'Oromo Studies',
+    termOm: 'Safuu fi Kabaja',
+    termEn: 'Ethics and Mutual Respect',
+    termAm: 'ሥነ ምግባር እና መከባበር',
+    pronunciationHint: 'sah-foo · eth-iks',
+    exampleSentenceOm: 'Safuun bu’uura jireenya hawaasaafi barnoota gaariiti.',
+    createdBy: 'Geda Dadi'
+  },
+  {
+    id: 'LEX-06',
+    gradeLevel: 'KG 2',
+    subject: 'Qubee & Language',
+    termOm: 'Bakkalcha Barii',
+    termEn: 'Morning Star',
+    termAm: 'የንጋት ኮከብ',
+    pronunciationHint: 'bak-kal-cha · mor-ning star',
+    exampleSentenceOm: 'Bakkalchi ganama barii samii irratti ifti.',
+    createdBy: 'Chala Deressa'
+  }
+];
+
+export function getStoredLexiconCards(): StudyLexiconCard[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_LEXICON);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY_LEXICON, JSON.stringify(INITIAL_LEXICON_CARDS));
+      return INITIAL_LEXICON_CARDS;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : INITIAL_LEXICON_CARDS;
+  } catch {
+    return INITIAL_LEXICON_CARDS;
+  }
+}
+
+export function addLexiconCard(
+  card: Omit<StudyLexiconCard, 'id'>
+): StudyLexiconCard[] {
+  const next: StudyLexiconCard = {
+    ...card,
+    id: `LEX-${Date.now().toString().slice(-4)}`
+  };
+  const updated = [next, ...getStoredLexiconCards()];
+  saveItem(STORAGE_KEY_LEXICON, updated);
+  return updated;
+}
+
+export function deleteLexiconCard(cardId: string): StudyLexiconCard[] {
+  const updated = getStoredLexiconCards().filter((c) => c.id !== cardId);
+  saveItem(STORAGE_KEY_LEXICON, updated);
+  return updated;
+}
+
+// ==========================================
+// 34. VERIFIED STUDENT PICKUP & GATE QR PASS
+// ==========================================
+const STORAGE_KEY_PICKUP_PASSES = 'cha_pickup_passes_v1';
+
+const INITIAL_PICKUP_PASSES: StudentPickupPass[] = [
+  {
+    id: 'PKP-501',
+    passCode: 'PASS-2026-151A',
+    studentId: '151',
+    studentName: 'Biqila Tolera Gemeda',
+    gradeLevel: 'Grade 7 - Section B',
+    authorizedPersonName: 'Obbo Bekele Tolera (Uncle / Eessuma)',
+    relationship: 'Uncle',
+    authorizedPhone: '0911458822',
+    reason: 'Family dental clinic appointment at 02:30 PM',
+    validDate: '2026-11-24',
+    status: 'active',
+    issuedByName: 'Aster Tolera (Haadha Biqilaa)',
+    createdAt: '2026-11-24 08:15'
+  }
+];
+
+export function getStoredPickupPasses(): StudentPickupPass[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_PICKUP_PASSES);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY_PICKUP_PASSES, JSON.stringify(INITIAL_PICKUP_PASSES));
+      return INITIAL_PICKUP_PASSES;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : INITIAL_PICKUP_PASSES;
+  } catch {
+    return INITIAL_PICKUP_PASSES;
+  }
+}
+
+export function createStudentPickupPass(
+  payload: Omit<StudentPickupPass, 'id' | 'passCode' | 'status' | 'createdAt'>
+): StudentPickupPass[] {
+  const rand = Math.floor(1000 + Math.random() * 9000);
+  const nextPass: StudentPickupPass = {
+    ...payload,
+    id: `PKP-${Date.now().toString().slice(-4)}`,
+    passCode: `PASS-${payload.studentId}-${rand}`,
+    status: 'active',
+    createdAt: new Date().toISOString().slice(0, 16).replace('T', ' ')
+  };
+  const updated = [nextPass, ...getStoredPickupPasses()];
+  saveItem(STORAGE_KEY_PICKUP_PASSES, updated);
+  return updated;
+}
+
+export function verifyAndCompletePickupPass(
+  passCodeOrId: string,
+  guardOrAdminName: string
+): { ok: boolean; pass?: StudentPickupPass; message: string; passes: StudentPickupPass[] } {
+  const passes = getStoredPickupPasses();
+  const clean = passCodeOrId.trim().toLowerCase();
+  const target = passes.find(
+    (p) => p.passCode.toLowerCase() === clean || p.id.toLowerCase() === clean
+  );
+
+  if (!target) {
+    return { ok: false, message: `No pickup pass found matching "${passCodeOrId}".`, passes };
+  }
+  if (target.status !== 'active') {
+    return {
+      ok: false,
+      pass: target,
+      message: `Pass ${target.passCode} is already ${target.status.toUpperCase()}.`,
+      passes
+    };
+  }
+
+  const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  const updated = passes.map((p) =>
+    p.id === target.id
+      ? {
+          ...p,
+          status: 'used' as const,
+          verifiedByGuard: guardOrAdminName,
+          verifiedAt: nowStr
+        }
+      : p
+  );
+  saveItem(STORAGE_KEY_PICKUP_PASSES, updated);
+
+  recordGateScan({
+    cardHolderId: target.studentId,
+    cardHolderName: target.studentName,
+    role: 'Student',
+    gradeOrDept: target.gradeLevel,
+    scanType: 'gate_exit',
+    gateLocation: 'Authorized Parent Pickup Desk',
+    status: 'granted',
+    notes: `Released to ${target.authorizedPersonName} (${target.relationship}, ${target.authorizedPhone}) · Pass ${target.passCode}`,
+    paymentClearance: 'cleared'
+  });
+
+  const notifs = getStoredNotifications();
+  const notif: AppNotification = {
+    id: `NTF-PKP-${Date.now().toString().slice(-4)}`,
+    eventType: 'notice_board',
+    title: `Pickup Verified: ${target.studentName}`,
+    message: `${target.studentName} safely handed over to ${target.authorizedPersonName} using Pass ${target.passCode}.`,
+    createdAt: nowStr,
+    priority: 'urgent',
+    targetAudience: 'parents',
+    readByKeys: []
+  };
+  saveAllNotifications([notif, ...notifs.slice(0, 39)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+
+  return {
+    ok: true,
+    pass: updated.find((p) => p.id === target.id),
+    message: `Handover confirmed: ${target.studentName} released to ${target.authorizedPersonName}.`,
+    passes: updated
+  };
+}
+
+export function cancelPickupPass(passId: string): StudentPickupPass[] {
+  const updated = getStoredPickupPasses().map((p) =>
+    p.id === passId ? { ...p, status: 'cancelled' as const } : p
+  );
+  saveItem(STORAGE_KEY_PICKUP_PASSES, updated);
+  return updated;
+}
+
+// ==========================================
+// 35. DIGITAL OMR BUBBLE-SHEET AUTO-GRADER
+// ==========================================
+const STORAGE_KEY_OMR_SESSIONS = 'cha_omr_sessions_v1';
+
+const INITIAL_OMR_SESSIONS: OmrExamSession[] = [
+  {
+    id: 'OMR-2026-SCI7',
+    title: 'General Science Unit 3 Diagnostic (10-Q OMR)',
+    subjectName: 'General Science & Environment',
+    subjectCode: 'SCI-7',
+    gradeLevel: 'Grade 7',
+    assessmentBucket: 'quiz',
+    maxScaleScore: 20,
+    answerKey: ['B', 'A', 'C', 'D', 'B', 'A', 'D', 'C', 'B', 'A'],
+    createdBy: 'Chala Deressa',
+    createdAt: '2026-11-23 10:20',
+    pushedToReportCards: true,
+    sheets: [
+      {
+        studentId: '151',
+        studentName: 'Biqila Tolera Gemeda',
+        gradeLevel: 'Grade 7 - Section B',
+        answers: ['B', 'A', 'C', 'D', 'B', 'A', 'D', 'C', 'B', 'A'],
+        correctCount: 10,
+        totalQuestions: 10,
+        scaledScore: 20,
+        maxScaleScore: 20,
+        percentage: 100,
+        gradedAt: '2026-11-23 10:25'
+      },
+      {
+        studentId: '152',
+        studentName: 'Hawwi Tolessa Gudeta',
+        gradeLevel: 'Grade 7 - Section B',
+        answers: ['B', 'A', 'C', 'D', 'B', 'A', 'A', 'C', 'B', 'A'],
+        correctCount: 9,
+        totalQuestions: 10,
+        scaledScore: 18,
+        maxScaleScore: 20,
+        percentage: 90,
+        gradedAt: '2026-11-23 10:26'
+      },
+      {
+        studentId: '155',
+        studentName: 'Kenenisa Gudeta Tucho',
+        gradeLevel: 'Grade 7 - Section B',
+        answers: ['B', 'C', 'C', 'D', 'B', 'B', 'A', 'C', 'D', 'A'],
+        correctCount: 6,
+        totalQuestions: 10,
+        scaledScore: 12,
+        maxScaleScore: 20,
+        percentage: 60,
+        gradedAt: '2026-11-23 10:28'
+      }
+    ]
+  },
+  {
+    id: 'OMR-2026-MTH7',
+    title: 'Mathematics Ratio & Linear Equations Midterm OMR',
+    subjectName: 'Mathematics',
+    subjectCode: 'MTH-7',
+    gradeLevel: 'Grade 7',
+    assessmentBucket: 'midterm',
+    maxScaleScore: 30,
+    answerKey: ['A', 'D', 'B', 'C', 'A', 'B', 'D', 'C', 'A', 'D'],
+    createdBy: 'Chala Deressa',
+    createdAt: '2026-11-22 14:10',
+    pushedToReportCards: false,
+    sheets: [
+      {
+        studentId: '151',
+        studentName: 'Biqila Tolera Gemeda',
+        gradeLevel: 'Grade 7 - Section B',
+        answers: ['A', 'D', 'B', 'C', 'A', 'B', 'D', 'A', 'A', 'D'],
+        correctCount: 9,
+        totalQuestions: 10,
+        scaledScore: 27,
+        maxScaleScore: 30,
+        percentage: 90,
+        gradedAt: '2026-11-22 14:15'
+      }
+    ]
+  }
+];
+
+export function getStoredOmrSessions(): OmrExamSession[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_OMR_SESSIONS);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY_OMR_SESSIONS, JSON.stringify(INITIAL_OMR_SESSIONS));
+      return INITIAL_OMR_SESSIONS;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_OMR_SESSIONS;
+  } catch {
+    return INITIAL_OMR_SESSIONS;
+  }
+}
+
+export function createOmrExamSession(params: {
+  title: string;
+  subjectName: string;
+  subjectCode: string;
+  gradeLevel: string;
+  assessmentBucket: 'quiz' | 'midterm';
+  answerKey: OmrOption[];
+  createdBy: string;
+}): OmrExamSession[] {
+  const maxScaleScore = params.assessmentBucket === 'quiz' ? 20 : 30;
+  const newSession: OmrExamSession = {
+    id: `OMR-${Date.now().toString().slice(-5)}`,
+    title: params.title,
+    subjectName: params.subjectName,
+    subjectCode: params.subjectCode,
+    gradeLevel: params.gradeLevel,
+    assessmentBucket: params.assessmentBucket,
+    maxScaleScore,
+    answerKey: params.answerKey,
+    createdBy: params.createdBy,
+    createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    pushedToReportCards: false,
+    sheets: []
+  };
+  const updated = [newSession, ...getStoredOmrSessions()];
+  saveItem(STORAGE_KEY_OMR_SESSIONS, updated);
+  return updated;
+}
+
+export function gradeOmrSheetForSession(
+  sessionId: string,
+  studentId: string,
+  studentName: string,
+  gradeLevel: string,
+  answers: OmrOption[]
+): OmrExamSession[] {
+  const sessions = getStoredOmrSessions();
+  const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  const updated = sessions.map((session) => {
+    if (session.id !== sessionId) return session;
+    const totalQuestions = session.answerKey.length;
+    let correctCount = 0;
+    for (let i = 0; i < totalQuestions; i++) {
+      if (answers[i] === session.answerKey[i]) {
+        correctCount++;
+      }
+    }
+    const percentage = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 1000) / 10 : 0;
+    const scaledScore =
+      totalQuestions > 0
+        ? Math.round((correctCount / totalQuestions) * session.maxScaleScore * 10) / 10
+        : 0;
+    const gradedSheet: OmrGradedSheet = {
+      studentId,
+      studentName,
+      gradeLevel,
+      answers: answers.slice(0, totalQuestions),
+      correctCount,
+      totalQuestions,
+      scaledScore,
+      maxScaleScore: session.maxScaleScore,
+      percentage,
+      gradedAt: nowStr
+    };
+    const nextSheets = [
+      gradedSheet,
+      ...session.sheets.filter((s) => s.studentId !== studentId)
+    ];
+    return {
+      ...session,
+      pushedToReportCards: false,
+      sheets: nextSheets
+    };
+  });
+  saveItem(STORAGE_KEY_OMR_SESSIONS, updated);
+  return updated;
+}
+
+export function pushOmrSessionToReportCards(
+  sessionId: string,
+  actorName: string
+): { updatedCount: number; sessions: OmrExamSession[] } {
+  const sessions = getStoredOmrSessions();
+  const target = sessions.find((s) => s.id === sessionId);
+  if (!target || target.sheets.length === 0) {
+    return { updatedCount: 0, sessions };
+  }
+
+  const existingCards = getStoredReportCards();
+  const entries = target.sheets.map((sheet) => {
+    const card = existingCards.find((c) => c.studentId === sheet.studentId);
+    const sub = card?.subjects.find(
+      (s) =>
+        s.code.toLowerCase() === target.subjectCode.toLowerCase() ||
+        s.name.toLowerCase() === target.subjectName.toLowerCase()
+    );
+    const rounded = Math.round(sheet.scaledScore);
+    return {
+      studentId: sheet.studentId,
+      studentName: sheet.studentName,
+      quiz: target.assessmentBucket === 'quiz' ? Math.min(20, rounded) : sub?.quizScore ?? 16,
+      midterm: target.assessmentBucket === 'midterm' ? Math.min(30, rounded) : sub?.midtermScore ?? 25,
+      final: sub?.finalScore ?? 42
+    };
+  });
+
+  const { updatedCount } = commitTeacherSubjectGradesToReportCards({
+    subjectCode: target.subjectCode,
+    subjectName: target.subjectName,
+    teacherName: actorName,
+    gradeLevel: target.gradeLevel,
+    entries
+  });
+
+  const nextSessions = sessions.map((s) =>
+    s.id === sessionId ? { ...s, pushedToReportCards: true } : s
+  );
+  saveItem(STORAGE_KEY_OMR_SESSIONS, nextSessions);
+  return { updatedCount, sessions: nextSessions };
+}
+
+// ==========================================
+// 36. SMART CAMPUS BELL SCHEDULE & SHIFT AUTOMATION
+// ==========================================
+const STORAGE_KEY_BELL_CONFIG = 'cha_bell_config_v1';
+
+const INITIAL_BELL_CONFIG: CampusBellConfig = {
+  activeProfile: 'regular',
+  autoChimeEnabled: true,
+  activeDirectiveTitle: 'Regular Academic Schedule Active',
+  activeDirectiveMessage:
+    'All KG 1–3 & Grades 1–8 classes follow the standard 7-period Burayu Campus timetable.',
+  directiveSeverity: 'normal',
+  updatedBy: 'Geda Dadi (Director)',
+  updatedAt: '2026-11-24 07:30',
+  schedules: {
+    regular: [
+      { id: 'R-1', labelOm: 'Hiriira Ganamaa & Faaruu', labelEn: 'Morning Flag Assembly', startTime: '07:45', endTime: '08:00', kind: 'assembly' },
+      { id: 'R-2', labelOm: 'Wayitii 1ffaa (Period 1)', labelEn: 'Period 1', startTime: '08:00', endTime: '08:45', kind: 'class' },
+      { id: 'R-3', labelOm: 'Wayitii 2ffaa (Period 2)', labelEn: 'Period 2', startTime: '08:50', endTime: '09:35', kind: 'class' },
+      { id: 'R-4', labelOm: 'Boqonnaa Ganamaa', labelEn: 'Morning Recess Break', startTime: '09:35', endTime: '10:05', kind: 'break' },
+      { id: 'R-5', labelOm: 'Wayitii 3ffaa (Period 3)', labelEn: 'Period 3', startTime: '10:05', endTime: '10:50', kind: 'class' },
+      { id: 'R-6', labelOm: 'Wayitii 4ffaa (Period 4)', labelEn: 'Period 4', startTime: '10:55', endTime: '11:40', kind: 'class' },
+      { id: 'R-7', labelOm: 'Wayitii 5ffaa (Period 5)', labelEn: 'Period 5', startTime: '11:45', endTime: '12:30', kind: 'class' },
+      { id: 'R-8', labelOm: 'Boqonnaa Laaqanaa', labelEn: 'Lunch & Cafeteria Break', startTime: '12:30', endTime: '13:30', kind: 'break' },
+      { id: 'R-9', labelOm: 'Wayitii 6ffaa (Period 6)', labelEn: 'Period 6', startTime: '13:30', endTime: '14:15', kind: 'class' },
+      { id: 'R-10', labelOm: 'Wayitii 7ffaa (Period 7)', labelEn: 'Period 7', startTime: '14:20', endTime: '15:05', kind: 'class' },
+      { id: 'R-11', labelOm: 'Yeroo Bahumsaa & Baasii', labelEn: 'Dismissal & Bus Boarding', startTime: '15:05', endTime: '15:30', kind: 'dismissal' }
+    ],
+    exam_half_day: [
+      { id: 'E-1', labelOm: 'Qophii Galma Qormaataa', labelEn: 'Exam Hall Check-In & Seating', startTime: '08:00', endTime: '08:30', kind: 'assembly' },
+      { id: 'E-2', labelOm: 'Qormaata Sa’aatii 1ffaa', labelEn: 'Exam Session 1', startTime: '08:30', endTime: '10:00', kind: 'class' },
+      { id: 'E-3', labelOm: 'Boqonnaa Qormaataa', labelEn: 'Short Stretch & Hydration', startTime: '10:00', endTime: '10:30', kind: 'break' },
+      { id: 'E-4', labelOm: 'Qormaata Sa’aatii 2ffaa', labelEn: 'Exam Session 2', startTime: '10:30', endTime: '12:00', kind: 'class' },
+      { id: 'E-5', labelOm: 'Bahumsa Walakkaa Guyyaa', labelEn: 'Half-Day Exam Dismissal', startTime: '12:00', endTime: '12:30', kind: 'dismissal' }
+    ],
+    assembly_short: [
+      { id: 'A-1', labelOm: 'Walgahii Mooraa Waliigalaa', labelEn: 'Special School-Wide Assembly', startTime: '08:00', endTime: '09:00', kind: 'assembly' },
+      { id: 'A-2', labelOm: 'Wayitii 1ffaa Gabaabaa', labelEn: 'Short Period 1', startTime: '09:05', endTime: '09:40', kind: 'class' },
+      { id: 'A-3', labelOm: 'Wayitii 2ffaa Gabaabaa', labelEn: 'Short Period 2', startTime: '09:45', endTime: '10:20', kind: 'class' },
+      { id: 'A-4', labelOm: 'Boqonnaa Ganamaa', labelEn: 'Morning Break', startTime: '10:20', endTime: '10:45', kind: 'break' },
+      { id: 'A-5', labelOm: 'Wayitii 3ffaa–5ffaa', labelEn: 'Afternoon Block (P3–P5)', startTime: '10:45', endTime: '13:00', kind: 'class' },
+      { id: 'A-6', labelOm: 'Bahumsa Mooraa', labelEn: 'Campus Dismissal', startTime: '13:00', endTime: '13:30', kind: 'dismissal' }
+    ]
+  }
+};
+
+export function getStoredBellConfig(): CampusBellConfig {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_BELL_CONFIG);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY_BELL_CONFIG, JSON.stringify(INITIAL_BELL_CONFIG));
+      return INITIAL_BELL_CONFIG;
+    }
+    const parsed = JSON.parse(raw);
+    return parsed && parsed.schedules ? parsed : INITIAL_BELL_CONFIG;
+  } catch {
+    return INITIAL_BELL_CONFIG;
+  }
+}
+
+export function saveCampusBellConfig(config: CampusBellConfig): CampusBellConfig {
+  const next: CampusBellConfig = {
+    ...config,
+    updatedAt: new Date().toISOString().slice(0, 16).replace('T', ' ')
+  };
+  saveItem(STORAGE_KEY_BELL_CONFIG, next);
+  return next;
+}
+
+export function updateCampusBellProfile(
+  profile: CampusShiftProfile,
+  actorName: string
+): CampusBellConfig {
+  const cur = getStoredBellConfig();
+  const profileTitles: Record<CampusShiftProfile, { title: string; msg: string; sev: 'normal' | 'urgent' }> = {
+    regular: {
+      title: 'Regular Academic Schedule Active',
+      msg: 'Standard 7-period timetable with dismissal at 15:05.',
+      sev: 'normal'
+    },
+    exam_half_day: {
+      title: 'Exam Half-Day Shift Activated',
+      msg: 'Two morning exam blocks active; student dismissal & bus departure moved to 12:00 PM.',
+      sev: 'urgent'
+    },
+    assembly_short: {
+      title: 'Special Assembly Short Schedule Active',
+      msg: 'Morning campus assembly 08:00–09:00 followed by condensed class periods; dismissal 13:00.',
+      sev: 'normal'
+    }
+  };
+  const meta = profileTitles[profile];
+  return saveCampusBellConfig({
+    ...cur,
+    activeProfile: profile,
+    activeDirectiveTitle: meta.title,
+    activeDirectiveMessage: meta.msg,
+    directiveSeverity: meta.sev,
+    updatedBy: actorName
+  });
+}
+
+export function dispatchCampusBellDirective(
+  title: string,
+  message: string,
+  severity: 'normal' | 'urgent',
+  actorName: string
+): CampusBellConfig {
+  const cur = getStoredBellConfig();
+  const saved = saveCampusBellConfig({
+    ...cur,
+    activeDirectiveTitle: title,
+    activeDirectiveMessage: message,
+    directiveSeverity: severity,
+    updatedBy: actorName
+  });
+  const notifs = getStoredNotifications();
+  const notif: AppNotification = {
+    id: `NTF-BELL-${Date.now().toString().slice(-4)}`,
+    eventType: 'notice_board',
+    title,
+    message,
+    createdAt: saved.updatedAt,
+    priority: severity === 'urgent' ? 'urgent' : 'normal',
+    targetAudience: 'all',
+    readByKeys: []
+  };
+  saveAllNotifications([notif, ...notifs.slice(0, 39)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+  return saved;
+}
+
+// ==========================================
+// 37. SMART RESOURCE BOOKING & IT HELPDESK
+// ==========================================
+const STORAGE_KEY_RESOURCE_BOOKINGS = 'cha_resource_bookings_v1';
+const STORAGE_KEY_HELPDESK_TICKETS = 'cha_helpdesk_tickets_v1';
+
+const INITIAL_RESOURCE_BOOKINGS: CampusResourceBooking[] = [
+  {
+    id: 'RES-101',
+    resourceName: 'Science & Microscope Lab',
+    resourceCategory: 'lab',
+    bookingDate: '2026-11-24',
+    periodNumber: 3,
+    gradeLevel: 'Grade 7 - Section B',
+    purpose: 'Leaf chlorophyll & xylem capillary lab practical',
+    bookedById: '153',
+    bookedByName: 'Chala Deressa',
+    status: 'confirmed',
+    createdAt: '2026-11-23 16:40'
+  },
+  {
+    id: 'RES-102',
+    resourceName: 'Computer & Coding Lab (28 PCs)',
+    resourceCategory: 'lab',
+    bookingDate: '2026-11-24',
+    periodNumber: 5,
+    gradeLevel: 'Grade 8 - Section A',
+    purpose: 'Regional digital literacy & typing simulation',
+    bookedById: '153',
+    bookedByName: 'Chala Deressa',
+    status: 'confirmed',
+    createdAt: '2026-11-23 16:45'
+  }
+];
+
+const INITIAL_HELPDESK_TICKETS: CampusHelpdeskTicket[] = [
+  {
+    id: 'IT-401',
+    title: 'Projector HDMI cable intermittent in Room 204',
+    category: 'projector_av',
+    location: 'Grade 7B · Room 204',
+    priority: 'high',
+    description: 'Ceiling Epson projector flickers when connected to teacher laptop.',
+    reportedById: '153',
+    reportedByName: 'Chala Deressa',
+    status: 'in_progress',
+    assignedTechnician: 'Obbo Dawit Bekele (IT Support)',
+    resolutionNote: 'Replacement shielded 5m HDMI cable ordered from store.',
+    createdAt: '2026-11-23 11:15',
+    updatedAt: '2026-11-24 08:20'
+  },
+  {
+    id: 'IT-402',
+    title: 'Staffroom Wi-Fi access point weak signal',
+    category: 'wifi_network',
+    location: 'Main Teachers Lounge',
+    priority: 'normal',
+    description: 'Grade upload slows down during afternoon report-card entry.',
+    reportedById: '153',
+    reportedByName: 'Chala Deressa',
+    status: 'open',
+    createdAt: '2026-11-24 09:05',
+    updatedAt: '2026-11-24 09:05'
+  }
+];
+
+export function getStoredResourceBookings(): CampusResourceBooking[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_RESOURCE_BOOKINGS);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY_RESOURCE_BOOKINGS, JSON.stringify(INITIAL_RESOURCE_BOOKINGS));
+      return INITIAL_RESOURCE_BOOKINGS;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : INITIAL_RESOURCE_BOOKINGS;
+  } catch {
+    return INITIAL_RESOURCE_BOOKINGS;
+  }
+}
+
+export function createCampusResourceBooking(
+  payload: Omit<CampusResourceBooking, 'id' | 'status' | 'createdAt'>
+): { ok: boolean; error?: string; bookings: CampusResourceBooking[] } {
+  const existing = getStoredResourceBookings();
+  const conflict = existing.find(
+    (b) =>
+      b.status === 'confirmed' &&
+      b.resourceName === payload.resourceName &&
+      b.bookingDate === payload.bookingDate &&
+      b.periodNumber === payload.periodNumber
+  );
+  if (conflict) {
+    return {
+      ok: false,
+      error: `${payload.resourceName} is already booked on ${payload.bookingDate} (Period ${payload.periodNumber}) by ${conflict.bookedByName} for ${conflict.gradeLevel}.`,
+      bookings: existing
+    };
+  }
+  const next: CampusResourceBooking = {
+    ...payload,
+    id: `RES-${Date.now().toString().slice(-4)}`,
+    status: 'confirmed',
+    createdAt: new Date().toISOString().slice(0, 16).replace('T', ' ')
+  };
+  const updated = [next, ...existing];
+  saveItem(STORAGE_KEY_RESOURCE_BOOKINGS, updated);
+  return { ok: true, bookings: updated };
+}
+
+export function cancelCampusResourceBooking(bookingId: string): CampusResourceBooking[] {
+  const updated = getStoredResourceBookings().map((b) =>
+    b.id === bookingId ? { ...b, status: 'cancelled' as const } : b
+  );
+  saveItem(STORAGE_KEY_RESOURCE_BOOKINGS, updated);
+  return updated;
+}
+
+export function getStoredHelpdeskTickets(): CampusHelpdeskTicket[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_HELPDESK_TICKETS);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY_HELPDESK_TICKETS, JSON.stringify(INITIAL_HELPDESK_TICKETS));
+      return INITIAL_HELPDESK_TICKETS;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : INITIAL_HELPDESK_TICKETS;
+  } catch {
+    return INITIAL_HELPDESK_TICKETS;
+  }
+}
+
+export function createHelpdeskTicket(
+  payload: Omit<CampusHelpdeskTicket, 'id' | 'status' | 'createdAt' | 'updatedAt'>
+): CampusHelpdeskTicket[] {
+  const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  const next: CampusHelpdeskTicket = {
+    ...payload,
+    id: `IT-${Date.now().toString().slice(-4)}`,
+    status: 'open',
+    createdAt: nowStr,
+    updatedAt: nowStr
+  };
+  const updated = [next, ...getStoredHelpdeskTickets()];
+  saveItem(STORAGE_KEY_HELPDESK_TICKETS, updated);
+  return updated;
+}
+
+export function updateHelpdeskTicketStatus(
+  ticketId: string,
+  status: CampusHelpdeskTicket['status'],
+  assignedTechnician?: string,
+  resolutionNote?: string
+): CampusHelpdeskTicket[] {
+  const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  const updated = getStoredHelpdeskTickets().map((t) =>
+    t.id === ticketId
+      ? {
+          ...t,
+          status,
+          assignedTechnician: assignedTechnician ?? t.assignedTechnician,
+          resolutionNote: resolutionNote ?? t.resolutionNote,
+          updatedAt: nowStr
+        }
+      : t
+  );
+  saveItem(STORAGE_KEY_HELPDESK_TICKETS, updated);
+  return updated;
+}
+
+// ==========================================
+// 38. TEACHER WEIGHTED STUDENT GRADEBOOK
+// ==========================================
+const STORAGE_KEY_TEACHER_GRADEBOOK = 'cha_teacher_gradebook_v1';
+
+const INITIAL_TEACHER_GRADEBOOKS: GradeBookSubjectSheet[] = [
+  {
+    id: 'GB-SCI-7',
+    subjectCode: 'SCI-7',
+    subjectName: 'General Science & Environment',
+    gradeLevel: 'Grade 7',
+    assignmentCategoryWeight: 35,
+    examCategoryWeight: 65,
+    columns: [
+      { id: 'COL-HW1', title: 'Photosynthesis Lab', category: 'assignment', maxScore: 20, weight: 50, dateRecorded: '2026-11-10' },
+      { id: 'COL-HW2', title: 'Unit 3 Worksheet', category: 'assignment', maxScore: 20, weight: 50, dateRecorded: '2026-11-17' },
+      { id: 'COL-QZ1', title: 'Unit Quiz', category: 'exam', maxScore: 20, weight: 25, dateRecorded: '2026-11-14' },
+      { id: 'COL-MID', title: 'Midterm Exam', category: 'exam', maxScore: 30, weight: 35, dateRecorded: '2026-11-20' },
+      { id: 'COL-FIN', title: 'Final Exam', category: 'exam', maxScore: 50, weight: 40, dateRecorded: '2026-11-24' }
+    ],
+    scores: {
+      '151': { 'COL-HW1': 19, 'COL-HW2': 19, 'COL-QZ1': 19, 'COL-MID': 28, 'COL-FIN': 48 },
+      '152': { 'COL-HW1': 18, 'COL-HW2': 17, 'COL-QZ1': 18, 'COL-MID': 26, 'COL-FIN': 44 },
+      '155': { 'COL-HW1': 15, 'COL-HW2': 16, 'COL-QZ1': 14, 'COL-MID': 22, 'COL-FIN': 38 },
+      '157': { 'COL-HW1': 18, 'COL-HW2': 18, 'COL-QZ1': 17, 'COL-MID': 25, 'COL-FIN': 43 },
+      '158': { 'COL-HW1': 16, 'COL-HW2': 17, 'COL-QZ1': 15, 'COL-MID': 24, 'COL-FIN': 40 },
+      '159': { 'COL-HW1': 14, 'COL-HW2': 15, 'COL-QZ1': 13, 'COL-MID': 20, 'COL-FIN': 35 }
+    },
+    updatedBy: 'Chala Deressa',
+    updatedAt: '2026-11-24 09:00'
+  }
+];
+
+export function getStoredTeacherGradebooks(): GradeBookSubjectSheet[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_TEACHER_GRADEBOOK);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY_TEACHER_GRADEBOOK, JSON.stringify(INITIAL_TEACHER_GRADEBOOKS));
+      return INITIAL_TEACHER_GRADEBOOKS;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_TEACHER_GRADEBOOKS;
+  } catch {
+    return INITIAL_TEACHER_GRADEBOOKS;
+  }
+}
+
+export function saveTeacherGradebookSheet(sheet: GradeBookSubjectSheet): GradeBookSubjectSheet[] {
+  const existing = getStoredTeacherGradebooks();
+  const stamped: GradeBookSubjectSheet = {
+    ...sheet,
+    updatedAt: new Date().toISOString().slice(0, 16).replace('T', ' ')
+  };
+  const idx = existing.findIndex((s) => s.id === sheet.id);
+  const updated =
+    idx >= 0
+      ? existing.map((s) => (s.id === sheet.id ? stamped : s))
+      : [stamped, ...existing];
+  saveItem(STORAGE_KEY_TEACHER_GRADEBOOK, updated);
+  return updated;
+}
+
+// ==========================================
+// 39. TUITION INSTALLMENTS & SCHOLARSHIP ENGINE
+// ==========================================
+const STORAGE_KEY_SCHOLARSHIPS = 'cha_scholarships_v1';
+const STORAGE_KEY_INSTALLMENTS = 'cha_installments_v1';
+
+const INITIAL_SCHOLARSHIPS: TuitionScholarshipGrant[] = [
+  {
+    id: 'SCH-101',
+    studentId: '151',
+    studentName: 'Biqila Tolera Gemeda',
+    gradeLevel: 'Grade 7 - Section B',
+    grantType: 'merit_scholarship',
+    discountPercent: 25,
+    reason: 'Top 1st academic rank honors (96.0% cumulative)',
+    status: 'active',
+    approvedBy: 'Geda Dadi (Director)',
+    createdAt: '2026-09-12'
+  },
+  {
+    id: 'SCH-102',
+    studentId: '152',
+    studentName: 'Hawwi Tolessa Gudeta',
+    gradeLevel: 'Grade 7 - Section B',
+    grantType: 'sibling_discount',
+    discountPercent: 10,
+    reason: '2nd sibling enrolled at Chilimo Academy Burayu',
+    status: 'active',
+    approvedBy: 'Geda Dadi (Director)',
+    createdAt: '2026-09-14'
+  }
+];
+
+const INITIAL_INSTALLMENT_PLANS: TuitionInstallmentPlan[] = [
+  {
+    id: 'INS-201',
+    studentId: '151',
+    studentName: 'Biqila Tolera Gemeda',
+    gradeLevel: 'Grade 7 - Section B',
+    planTitle: '2026/27 Quarterly Tuition Plan (25% Merit Applied)',
+    grossAnnualEtb: 24000,
+    discountPercent: 25,
+    netPayableEtb: 18000,
+    slices: [
+      { sliceNumber: 1, label: 'Quarter 1 (Fulbaana)', dueDate: '2026-09-15', amountEtb: 4500, status: 'paid', paidDate: '2026-09-14' },
+      { sliceNumber: 2, label: 'Quarter 2 (Sadaasa)', dueDate: '2026-11-30', amountEtb: 4500, status: 'pending' },
+      { sliceNumber: 3, label: 'Quarter 3 (Guraandhala)', dueDate: '2027-02-15', amountEtb: 4500, status: 'pending' },
+      { sliceNumber: 4, label: 'Quarter 4 (Ebla)', dueDate: '2027-04-20', amountEtb: 4500, status: 'pending' }
+    ],
+    createdBy: 'Geda Dadi (Director)',
+    createdAt: '2026-09-12'
+  }
+];
+
+export function getStoredScholarships(): TuitionScholarshipGrant[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_SCHOLARSHIPS);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY_SCHOLARSHIPS, JSON.stringify(INITIAL_SCHOLARSHIPS));
+      return INITIAL_SCHOLARSHIPS;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : INITIAL_SCHOLARSHIPS;
+  } catch {
+    return INITIAL_SCHOLARSHIPS;
+  }
+}
+
+export function createScholarshipGrant(
+  payload: Omit<TuitionScholarshipGrant, 'id' | 'status' | 'createdAt'>,
+  applyToUnpaidTuitionBills = true
+): { grants: TuitionScholarshipGrant[]; updatedBillsCount: number } {
+  const newGrant: TuitionScholarshipGrant = {
+    ...payload,
+    id: `SCH-${Date.now().toString().slice(-4)}`,
+    status: 'active',
+    createdAt: new Date().toISOString().slice(0, 10)
+  };
+  const grants = [newGrant, ...getStoredScholarships()];
+  saveItem(STORAGE_KEY_SCHOLARSHIPS, grants);
+
+  let updatedBillsCount = 0;
+  if (applyToUnpaidTuitionBills && payload.discountPercent > 0) {
+    const bills = getStoredBills();
+    const factor = Math.max(0, 1 - payload.discountPercent / 100);
+    const nextBills = bills.map((b) => {
+      if (b.studentId === payload.studentId && b.status === 'unpaid' && b.category === 'tuition') {
+        updatedBillsCount++;
+        return {
+          ...b,
+          amount: Math.round(b.amount * factor),
+          billTitle: b.billTitle.includes('Discount')
+            ? b.billTitle
+            : `${b.billTitle} (${payload.discountPercent}% ${payload.grantType.replace('_', ' ')})`
+        };
+      }
+      return b;
+    });
+    if (updatedBillsCount > 0) {
+      saveAllBills(nextBills);
+    }
+  }
+
+  return { grants, updatedBillsCount };
+}
+
+export function revokeScholarshipGrant(grantId: string): TuitionScholarshipGrant[] {
+  const updated = getStoredScholarships().map((g) =>
+    g.id === grantId ? { ...g, status: 'revoked' as const } : g
+  );
+  saveItem(STORAGE_KEY_SCHOLARSHIPS, updated);
+  return updated;
+}
+
+export function getStoredInstallmentPlans(): TuitionInstallmentPlan[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_INSTALLMENTS);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY_INSTALLMENTS, JSON.stringify(INITIAL_INSTALLMENT_PLANS));
+      return INITIAL_INSTALLMENT_PLANS;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : INITIAL_INSTALLMENT_PLANS;
+  } catch {
+    return INITIAL_INSTALLMENT_PLANS;
+  }
+}
+
+export function createInstallmentPlan(params: {
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  planTitle: string;
+  grossAnnualEtb: number;
+  discountPercent: number;
+  count: 2 | 3 | 4 | 8;
+  firstDueDate: string;
+  createdBy: string;
+}): TuitionInstallmentPlan[] {
+  const net = Math.max(0, Math.round(params.grossAnnualEtb * (1 - params.discountPercent / 100)));
+  const baseAmt = Math.floor(net / params.count);
+  const remainder = net - baseAmt * params.count;
+  const startDate = new Date(params.firstDueDate || '2026-11-30');
+  const monthStep = params.count === 2 ? 4 : params.count === 3 ? 3 : params.count === 4 ? 2 : 1;
+
+  const slices: InstallmentSlice[] = Array.from({ length: params.count }, (_, idx) => {
+    const dt = new Date(startDate);
+    dt.setMonth(dt.getMonth() + idx * monthStep);
+    return {
+      sliceNumber: idx + 1,
+      label: `Installment ${idx + 1} of ${params.count}`,
+      dueDate: dt.toISOString().slice(0, 10),
+      amountEtb: idx === params.count - 1 ? baseAmt + remainder : baseAmt,
+      status: 'pending'
+    };
+  });
+
+  const plan: TuitionInstallmentPlan = {
+    id: `INS-${Date.now().toString().slice(-4)}`,
+    studentId: params.studentId,
+    studentName: params.studentName,
+    gradeLevel: params.gradeLevel,
+    planTitle: params.planTitle,
+    grossAnnualEtb: params.grossAnnualEtb,
+    discountPercent: params.discountPercent,
+    netPayableEtb: net,
+    slices,
+    createdBy: params.createdBy,
+    createdAt: new Date().toISOString().slice(0, 10)
+  };
+  const updated = [plan, ...getStoredInstallmentPlans()];
+  saveItem(STORAGE_KEY_INSTALLMENTS, updated);
+  return updated;
+}
+
+export function markInstallmentSlicePaid(
+  planId: string,
+  sliceNumber: number
+): TuitionInstallmentPlan[] {
+  const today = new Date().toISOString().slice(0, 10);
+  const updated = getStoredInstallmentPlans().map((p) =>
+    p.id === planId
+      ? {
+          ...p,
+          slices: p.slices.map((s) =>
+            s.sliceNumber === sliceNumber ? { ...s, status: 'paid' as const, paidDate: today } : s
+          )
+        }
+      : p
+  );
+  saveItem(STORAGE_KEY_INSTALLMENTS, updated);
+  return updated;
+}
+
+// ==========================================
+// 40. SCHOOL BUS QR BOARDING CHECK-IN
+// ==========================================
+const STORAGE_KEY_BUS_BOARDING = 'cha_bus_boarding_v1';
+
+const INITIAL_BUS_BOARDING: BusBoardingEvent[] = [
+  {
+    id: 'BB-301',
+    busId: 'BUS-01',
+    routeTitle: 'Burayu Keta - Gefersa Gujii Line',
+    studentId: '151',
+    studentName: 'Biqila Tolera Gemeda',
+    gradeLevel: 'Grade 7 - Section B',
+    direction: 'morning_pickup',
+    boardingStatus: 'boarded',
+    stopName: 'Gefersa Nono Junction',
+    timestamp: '2026-11-24 07:26',
+    recordedBy: 'Obbo Alamu Tullu (Driver)'
+  },
+  {
+    id: 'BB-302',
+    busId: 'BUS-01',
+    routeTitle: 'Burayu Keta - Gefersa Gujii Line',
+    studentId: '152',
+    studentName: 'Hawwi Tolessa Gudeta',
+    gradeLevel: 'Grade 7 - Section B',
+    direction: 'morning_pickup',
+    boardingStatus: 'boarded',
+    stopName: 'Gefersa Gujii Square',
+    timestamp: '2026-11-24 07:39',
+    recordedBy: 'Obbo Alamu Tullu (Driver)'
+  }
+];
+
+export function getStoredBusBoardingEvents(): BusBoardingEvent[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_BUS_BOARDING);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY_BUS_BOARDING, JSON.stringify(INITIAL_BUS_BOARDING));
+      return INITIAL_BUS_BOARDING;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : INITIAL_BUS_BOARDING;
+  } catch {
+    return INITIAL_BUS_BOARDING;
+  }
+}
+
+export function recordBusBoardingEvent(
+  payload: Omit<BusBoardingEvent, 'id' | 'timestamp'>
+): BusBoardingEvent[] {
+  const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  const evt: BusBoardingEvent = {
+    ...payload,
+    id: `BB-${Date.now().toString().slice(-4)}`,
+    timestamp: nowStr
+  };
+  const updated = [evt, ...getStoredBusBoardingEvents()];
+  saveItem(STORAGE_KEY_BUS_BOARDING, updated);
+
+  const actionText =
+    payload.boardingStatus === 'boarded'
+      ? `boarded ${payload.busId} safely at ${payload.stopName}`
+      : payload.boardingStatus === 'dropped_off'
+      ? `dropped off safely from ${payload.busId} at ${payload.stopName}`
+      : `was marked absent at ${payload.busId} stop (${payload.stopName})`;
+
+  const notifs = getStoredNotifications();
+  const notif: AppNotification = {
+    id: `NTF-BUS-${Date.now().toString().slice(-4)}`,
+    eventType: 'notice_board',
+    title: `Bus Boarding Update: ${payload.studentName}`,
+    message: `${payload.studentName} ${actionText} (${nowStr}).`,
+    createdAt: nowStr,
+    priority: payload.boardingStatus === 'absent' ? 'urgent' : 'normal',
+    targetAudience: 'parents',
+    readByKeys: []
+  };
+  saveAllNotifications([notif, ...notifs.slice(0, 39)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+  return updated;
+}
+
+// ==========================================
+// 41. AUTOMATED CONSECUTIVE ABSENCE ALERTS
+// ==========================================
+const STORAGE_KEY_ABSENCE_STREAKS = 'cha_absence_streaks_v1';
+
+const INITIAL_ABSENCE_STREAKS: AbsenceStreakRecord[] = [
+  {
+    studentId: '159',
+    studentName: 'Obsaa Fufaa',
+    gradeLevel: 'Grade 7 - Section B',
+    consecutiveDays: 1,
+    lastAbsentDate: '2026-11-23'
+  }
+];
+
+export function getStoredAbsenceStreaks(): AbsenceStreakRecord[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_ABSENCE_STREAKS);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY_ABSENCE_STREAKS, JSON.stringify(INITIAL_ABSENCE_STREAKS));
+      return INITIAL_ABSENCE_STREAKS;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : INITIAL_ABSENCE_STREAKS;
+  } catch {
+    return INITIAL_ABSENCE_STREAKS;
+  }
+}
+
+export function processConsecutiveAbsenceAlerts(
+  records: Array<{
+    studentId: string;
+    studentName: string;
+    gradeLevel?: string;
+    status: 'present' | 'absent' | 'late' | 'permission';
+  }>,
+  actorName: string
+): AbsenceStreakRecord[] {
+  const streaks = [...getStoredAbsenceStreaks()];
+  const today = new Date().toISOString().slice(0, 10);
+  const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  const newlyAlerted: AbsenceStreakRecord[] = [];
+
+  for (const rec of records) {
+    const idx = streaks.findIndex((s) => s.studentId === rec.studentId);
+    if (rec.status === 'absent') {
+      const prev = idx >= 0 ? streaks[idx] : null;
+      const nextCount =
+        prev && prev.lastAbsentDate === today ? prev.consecutiveDays : (prev?.consecutiveDays || 0) + 1;
+      const nextRecord: AbsenceStreakRecord = {
+        studentId: rec.studentId,
+        studentName: rec.studentName,
+        gradeLevel: rec.gradeLevel || prev?.gradeLevel || 'Grade 7',
+        consecutiveDays: nextCount,
+        lastAbsentDate: today,
+        lastAlertTriggeredAt: nextCount >= 2 ? nowStr : prev?.lastAlertTriggeredAt
+      };
+      if (idx >= 0) streaks[idx] = nextRecord;
+      else streaks.push(nextRecord);
+
+      if (nextCount >= 2) {
+        newlyAlerted.push(nextRecord);
+      }
+    } else if (rec.status === 'present' && idx >= 0) {
+      streaks[idx] = { ...streaks[idx], consecutiveDays: 0 };
+    }
+  }
+
+  saveItem(STORAGE_KEY_ABSENCE_STREAKS, streaks);
+
+  if (newlyAlerted.length > 0) {
+    const notifs = getStoredNotifications();
+    const createdNotifs: AppNotification[] = newlyAlerted.map((st, idx) => ({
+      id: `NTF-ABS-${Date.now().toString().slice(-4)}-${idx}`,
+      eventType: 'notice_board',
+      title: `Consecutive Absence Alert (${st.consecutiveDays} Days): ${st.studentName}`,
+      message: `${st.studentName} (${st.gradeLevel}) has missed ${st.consecutiveDays} consecutive school days. Recorded by ${actorName}. Parent follow-up recommended.`,
+      createdAt: nowStr,
+      priority: 'urgent',
+      targetAudience: 'parents',
+      readByKeys: []
+    }));
+    saveAllNotifications([...createdNotifs, ...notifs].slice(0, 40));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: createdNotifs[0] }));
+    }
+  }
+
+  return newlyAlerted;
+}
+
+// ==========================================
+// 42. CENTRAL ADMIN INBOX & TWO-WAY REPLY HUB
+// ==========================================
+const STORAGE_KEY_DIRECT_ADMIN_REQUESTS = 'cha_direct_admin_requests_v1';
+
+const INITIAL_DIRECT_ADMIN_REQUESTS: DirectAdminRequest[] = [
+  {
+    id: 'REQ-2026-100421',
+    requestCode: 'REQ-2026-100421',
+    senderRole: 'parent',
+    senderId: '163',
+    senderName: 'Aaddee Aster Tolera',
+    senderPhone: '0912305111',
+    senderEmail: 'aster.parent@chilimo.edu.et',
+    category: 'direct_complaint',
+    subject: 'Gaaffii Yeroo Baasii Ganamaa (Bus Pickup Time Adjustment)',
+    message:
+      'Akkam bultan Bulchiinsa Chilimo Academy. Sararri BUS-01 naannoo Gefersa Nono ganama sa’aatii 7:20 irratti osoo dhaabbatee gaariidha jedheen yaada.',
+    status: 'pending',
+    createdAt: '2026-11-24 08:15',
+    cloudSynced: true
+  },
+  {
+    id: 'REQ-2026-100388',
+    requestCode: 'REQ-2026-100388',
+    senderRole: 'teacher',
+    senderId: '153',
+    senderName: 'Barsiisaa Chala Worku',
+    senderPhone: '0911654321',
+    senderEmail: 'chala.teacher@chilimo.edu.et',
+    category: 'it_lab_repair',
+    subject: 'Suphaa Pirojektara Kutaa 7-B (Projector HDMI Port)',
+    message:
+      'Pirojektarri daree 7-B haala gaariin ibsuu didee jira. Maaloo ogeessi IT yeroo boqonnaa sa’aatii 09:40 irratti haa ilaalu.',
+    status: 'replied',
+    adminReply:
+      'Galatoomi Barsiisaa Chala! Ogeessi IT keenya guyyaa har’aa sa’aatii 09:40 irratti kaabilii HDMI haaraa fidee ni sirreessa.',
+    repliedBy: 'Geda Dadi (School Director)',
+    repliedAt: '2026-11-24 09:05',
+    createdAt: '2026-11-24 08:02',
+    cloudSynced: true
+  }
+];
+
+export function getStoredDirectAdminRequests(): DirectAdminRequest[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_DIRECT_ADMIN_REQUESTS);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY_DIRECT_ADMIN_REQUESTS, JSON.stringify(INITIAL_DIRECT_ADMIN_REQUESTS));
+      return INITIAL_DIRECT_ADMIN_REQUESTS;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : INITIAL_DIRECT_ADMIN_REQUESTS;
+  } catch {
+    return INITIAL_DIRECT_ADMIN_REQUESTS;
+  }
+}
+
+export function saveAllDirectAdminRequests(list: DirectAdminRequest[]): void {
+  saveItem(STORAGE_KEY_DIRECT_ADMIN_REQUESTS, list);
+}
+
+export function upsertDirectAdminRequestFromCloud(item: DirectAdminRequest): DirectAdminRequest[] {
+  const existing = getStoredDirectAdminRequests();
+  const idx = existing.findIndex((r) => r.requestCode === item.requestCode || r.id === item.id);
+  const updated =
+    idx >= 0
+      ? existing.map((r, i) => (i === idx ? { ...r, ...item, cloudSynced: true } : r))
+      : [{ ...item, cloudSynced: true }, ...existing];
+  saveAllDirectAdminRequests(updated);
+  return updated;
+}
+
+export function createDirectAdminRequest(payload: {
+  senderRole: UserAccount['role'] | 'guest';
+  senderId: string;
+  senderName: string;
+  senderPhone?: string;
+  senderEmail?: string;
+  category: AdminRequestCategory;
+  subject: string;
+  message: string;
+  attachmentName?: string;
+  attachmentDataUrl?: string;
+}): DirectAdminRequest {
+  const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  const code = `REQ-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
+  const item: DirectAdminRequest = {
+    id: code,
+    requestCode: code,
+    senderRole: payload.senderRole,
+    senderId: payload.senderId || 'guest',
+    senderName: payload.senderName.trim(),
+    senderPhone: payload.senderPhone?.trim() || undefined,
+    senderEmail: payload.senderEmail?.trim() || undefined,
+    category: payload.category,
+    subject: payload.subject.trim(),
+    message: payload.message.trim(),
+    attachmentName: payload.attachmentName,
+    attachmentDataUrl: payload.attachmentDataUrl,
+    status: 'pending',
+    createdAt: nowStr,
+    cloudSynced: false
+  };
+
+  const updated = [item, ...getStoredDirectAdminRequests()];
+  saveAllDirectAdminRequests(updated);
+
+  // Dispatch live notification to Admin Notification Center
+  const notifs = getStoredNotifications();
+  const notif: AppNotification = {
+    id: `NTF-ADM-${Date.now().toString().slice(-5)}`,
+    eventType: 'admin_inbox',
+    title: `Ergaa Haaraa (${payload.senderRole.toUpperCase()}): ${item.subject}`,
+    message: `${item.senderName} (${item.requestCode}): ${item.message.slice(0, 140)}`,
+    createdAt: nowStr,
+    priority: payload.category === 'it_lab_repair' || payload.category === 'password_reset' ? 'urgent' : 'normal',
+    targetAudience: 'admin',
+    relatedRequestId: item.requestCode,
+    readByKeys: []
+  };
+  saveAllNotifications([notif, ...notifs.slice(0, 49)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+
+  return item;
+}
+
+export function roleToTargetAudience(role: UserAccount['role'] | 'guest'): AppNotification['targetAudience'] {
+  if (role === 'student') return 'students';
+  if (role === 'parent') return 'parents';
+  if (role === 'teacher') return 'teachers';
+  if (role === 'admin' || role === 'employee') return 'admin';
+  return 'all';
+}
+
+export function replyToDirectAdminRequest(params: {
+  requestCode: string;
+  status: 'replied' | 'approved' | 'rejected';
+  adminReply: string;
+  adminName: string;
+}): DirectAdminRequest | null {
+  const list = getStoredDirectAdminRequests();
+  const idx = list.findIndex((r) => r.requestCode === params.requestCode || r.id === params.requestCode);
+  if (idx === -1) return null;
+
+  const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  const updatedItem: DirectAdminRequest = {
+    ...list[idx],
+    status: params.status,
+    adminReply: params.adminReply.trim(),
+    repliedBy: params.adminName,
+    repliedAt: nowStr
+  };
+  const updatedList = list.map((r, i) => (i === idx ? updatedItem : r));
+  saveAllDirectAdminRequests(updatedList);
+
+  const notif: AppNotification = {
+    id: `NTF-REP-${Date.now().toString().slice(-5)}`,
+    eventType: 'admin_reply',
+    title: `Deebii Admin (${updatedItem.requestCode}): ${updatedItem.subject}`,
+    message: `${params.adminName} [${params.status.toUpperCase()}]: ${updatedItem.adminReply}`,
+    createdAt: nowStr,
+    priority: 'urgent',
+    targetAudience: roleToTargetAudience(updatedItem.senderRole),
+    targetUserId: updatedItem.senderId,
+    relatedRequestId: updatedItem.requestCode,
+    readByKeys: []
+  };
+  saveAllNotifications([notif, ...getStoredNotifications().slice(0, 49)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+
+  return updatedItem;
+}
+
+export function getUnifiedAdminInboxItems(): UnifiedAdminInboxItem[] {
+  const items: UnifiedAdminInboxItem[] = [];
+
+  // 1. Direct "Admin Qunnami" requests across Guest/Student/Parent/Teacher
+  for (const r of getStoredDirectAdminRequests()) {
+    items.push({
+      id: r.requestCode,
+      sourceKind: 'direct_request',
+      category: r.category,
+      senderRole: r.senderRole,
+      senderId: r.senderId,
+      senderName: r.senderName,
+      senderPhone: r.senderPhone,
+      subject: r.subject,
+      message: r.message,
+      status: r.status,
+      createdAt: r.createdAt,
+      attachmentName: r.attachmentName,
+      attachmentDataUrl: r.attachmentDataUrl,
+      adminReply: r.adminReply,
+      repliedBy: r.repliedBy,
+      repliedAt: r.repliedAt,
+      rawRefId: r.requestCode,
+      cloudSynced: r.cloudSynced
+    });
+  }
+
+  // 2. Payment Slips & Pending Fee Approvals
+  for (const b of getStoredBills()) {
+    if (b.status === 'pending_approval' || b.paymentRef || b.receiptImageDataUrl) {
+      items.push({
+        id: `BILL-${b.id}`,
+        sourceKind: 'bill_payment',
+        category: 'payment_receipt',
+        senderRole: 'parent',
+        senderId: b.studentId,
+        senderName: `${b.studentName} (Parent / Guardian)`,
+        senderPhone: b.payerPhone,
+        subject: `${b.billTitle} · ${b.amount.toLocaleString()} ETB (${b.paymentGateway || 'Bank'})`,
+        message: `Invoice ${b.id} · Ref: ${b.paymentRef || 'Pending'} · Due: ${b.dueDate}`,
+        status: b.status === 'paid' ? 'approved' : b.status === 'pending_approval' ? 'pending' : 'rejected',
+        createdAt: b.adminApprovalDate || b.dueDate,
+        attachmentName: b.receiptFileName,
+        attachmentDataUrl: b.receiptImageDataUrl,
+        adminReply:
+          b.status === 'paid'
+            ? `Kaffaltiin mirkanaa'eera (${b.adminApprovalDate || 'Verified'}).`
+            : undefined,
+        rawRefId: b.id,
+        amountEtb: b.amount
+      });
+    }
+  }
+
+  // 3. Admissions & Guest Registrations
+  for (const app of getStoredApplications()) {
+    const mappedStatus: UnifiedAdminInboxItem['status'] =
+      app.status === 'accepted'
+        ? 'approved'
+        : app.status === 'waitlist'
+        ? 'rejected'
+        : app.status === 'review' || app.status === 'exam_scheduled'
+        ? 'replied'
+        : 'pending';
+    items.push({
+      id: `APP-${app.id}`,
+      sourceKind: 'admission_app',
+      category: 'new_admission',
+      senderRole: app.applicantType === 'teacher' ? 'teacher' : app.applicantType === 'parent' ? 'parent' : 'guest',
+      senderId: app.id,
+      senderName: app.fullName,
+      senderPhone: app.phone,
+      subject: `Galmee Haaraa (${app.id}) · ${app.gradeOrSubject}`,
+      message: `${app.details} (${app.email})`,
+      status: mappedStatus,
+      createdAt: app.dateSubmitted,
+      adminReply: app.statusText?.om || app.statusText?.en,
+      rawRefId: app.id
+    });
+  }
+
+  // 4. Password Reset Requests
+  for (const p of getStoredPasswordResetRequests()) {
+    items.push({
+      id: `PWR-${p.id}`,
+      sourceKind: 'password_reset',
+      category: 'password_reset',
+      senderRole: p.userRole,
+      senderId: p.userId,
+      senderName: `${p.userName} (ID: ${p.userId})`,
+      senderPhone: p.phoneSubmitted,
+      subject: `Gaaffii Jijjiirraa Passwordii (${p.userRole.toUpperCase()})`,
+      message: p.reasonNote || `Password reset requested via ${p.phoneSubmitted}`,
+      status: p.status === 'approved' ? 'approved' : p.status === 'rejected' ? 'rejected' : 'pending',
+      createdAt: p.requestedAt,
+      adminReply: p.resolvedAt ? `Resolved by ${p.resolvedBy} (${p.resolvedAt})` : undefined,
+      repliedBy: p.resolvedBy,
+      repliedAt: p.resolvedAt,
+      rawRefId: p.id
+    });
+  }
+
+  // 5. IT & Lab Maintenance Helpdesk Tickets
+  for (const t of getStoredHelpdeskTickets()) {
+    items.push({
+      id: `IT-${t.id}`,
+      sourceKind: 'helpdesk_ticket',
+      category: 'it_lab_repair',
+      senderRole: 'teacher',
+      senderId: t.reportedById,
+      senderName: t.reportedByName,
+      subject: `[${t.location}] ${t.title}`,
+      message: `${t.description} (Priority: ${t.priority.toUpperCase()})`,
+      status: t.status === 'resolved' ? 'approved' : t.status === 'in_progress' ? 'replied' : 'pending',
+      createdAt: t.createdAt,
+      adminReply: t.resolutionNote,
+      repliedBy: t.assignedTechnician,
+      repliedAt: t.updatedAt,
+      rawRefId: t.id
+    });
+  }
+
+  // 6. Parent-Teacher Meetings (PTM Bookings)
+  for (const slot of getStoredPtmSlots()) {
+    if (slot.status === 'booked' || slot.status === 'completed') {
+      items.push({
+        id: `PTM-${slot.id}`,
+        sourceKind: 'ptm_slot',
+        category: 'ptm_meeting',
+        senderRole: 'parent',
+        senderId: slot.bookedByParentId || 'parent',
+        senderName: slot.bookedByParentName || 'Parent',
+        senderPhone: slot.bookedByParentPhone,
+        subject: `Wal-ga'ii Maatii (PTM): ${slot.teacherName} · ${slot.meetingDate}`,
+        message: `${slot.timeSlot} (${slot.mode}) · ${slot.topicNote || 'Academic consultation'}`,
+        status: slot.status === 'completed' ? 'approved' : 'pending',
+        createdAt: slot.meetingDate,
+        adminReply: slot.teacherSummary,
+        rawRefId: slot.id
+      });
+    }
+  }
+
+  // 7. Direct Portal Messages sent toward Admin
+  for (const m of getStoredMessages()) {
+    if (m.recipientRole === 'admin' || m.recipientName.toLowerCase().includes('admin')) {
+      items.push({
+        id: `MSG-${m.id}`,
+        sourceKind: 'direct_message',
+        category: 'direct_complaint',
+        senderRole: m.senderRole,
+        senderId: m.senderId,
+        senderName: m.senderName,
+        subject: m.subject,
+        message: m.messageText,
+        status: m.isRead ? 'replied' : 'pending',
+        createdAt: m.timestamp,
+        rawRefId: m.id
+      });
+    }
+  }
+
+  return items.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+}
+
+export function resolveUnifiedAdminInboxItem(params: {
+  item: UnifiedAdminInboxItem;
+  action: 'replied' | 'approved' | 'rejected';
+  replyText: string;
+  adminName: string;
+}): { ok: boolean; statusText: string } {
+  const { item, action, replyText, adminName } = params;
+  const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  const cleanReply = replyText.trim() || `${action.toUpperCase()} by ${adminName}`;
+
+  if (item.sourceKind === 'direct_request') {
+    replyToDirectAdminRequest({
+      requestCode: item.rawRefId,
+      status: action,
+      adminReply: cleanReply,
+      adminName
+    });
+    return { ok: true, statusText: `Request ${item.rawRefId} updated (${action.toUpperCase()}).` };
+  }
+
+  if (item.sourceKind === 'bill_payment') {
+    if (action === 'rejected') {
+      rejectBillPaymentByAdmin(item.rawRefId);
+    } else {
+      approveBillPaymentByAdmin(item.rawRefId, adminName);
+    }
+  } else if (item.sourceKind === 'admission_app') {
+    const nextStage: ApplicationStatusStage =
+      action === 'approved' ? 'accepted' : action === 'rejected' ? 'waitlist' : 'review';
+    updateApplicationStatusWithNotification(item.rawRefId, nextStage, adminName);
+  } else if (item.sourceKind === 'password_reset') {
+    resolvePasswordResetRequest({
+      requestId: item.rawRefId,
+      approve: action !== 'rejected',
+      adminName
+    });
+  } else if (item.sourceKind === 'helpdesk_ticket') {
+    updateHelpdeskTicketStatus(
+      item.rawRefId,
+      action === 'approved' ? 'resolved' : 'in_progress',
+      adminName,
+      cleanReply
+    );
+  } else if (item.sourceKind === 'ptm_slot') {
+    updatePtmSlotStatus(
+      item.rawRefId,
+      action === 'rejected' ? 'cancelled' : 'completed',
+      cleanReply
+    );
+  } else if (item.sourceKind === 'direct_message') {
+    sendDirectMessage({
+      senderId: '150',
+      senderName: adminName,
+      senderRole: 'admin',
+      recipientId: item.senderId,
+      recipientName: item.senderName,
+      recipientRole: item.senderRole === 'teacher' ? 'teacher' : item.senderRole === 'admin' ? 'admin' : 'parent',
+      subject: `Re: ${item.subject}`,
+      messageText: cleanReply
+    });
+  }
+
+  // Dispatch targeted reply notification back to the sender's portal & Notification Center
+  const notif: AppNotification = {
+    id: `NTF-UNI-${Date.now().toString().slice(-5)}`,
+    eventType: 'admin_reply',
+    title: `Deebii Bulchiinsaa (${action.toUpperCase()}): ${item.subject}`,
+    message: `${adminName}: ${cleanReply}`,
+    createdAt: nowStr,
+    priority: 'urgent',
+    targetAudience: roleToTargetAudience(item.senderRole),
+    targetUserId: item.senderId,
+    relatedRequestId: item.rawRefId,
+    readByKeys: []
+  };
+  saveAllNotifications([notif, ...getStoredNotifications().slice(0, 49)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+
+  return { ok: true, statusText: `Reply dispatched for ${item.rawRefId} (${action.toUpperCase()}).` };
+}
+
+// =========================================================================
+// 43. SMART GATE EXPRESS PICKUP QUEUE
+// =========================================================================
+const EXPRESS_PICKUP_KEY = 'cha_express_pickup_queue_v1';
+
+const INITIAL_EXPRESS_PICKUP_QUEUE: ExpressPickupRequest[] = [
+  {
+    id: 'EPK-2026-101',
+    queueTicket: 'A-101',
+    parentId: '163',
+    parentName: 'Obbo Tolera Gemeda',
+    parentPhone: '0911456789',
+    studentId: '151',
+    studentName: 'Biqila Tolera Gemeda',
+    gradeLevel: 'Grade 7 - Section B',
+    arrivalMode: 'car',
+    gateZone: 'Main Gate A',
+    etaMinutes: 2,
+    note: 'White Toyota Corolla near Burayu Main Gate',
+    status: 'arrived',
+    createdAt: new Date(Date.now() - 4 * 60000).toISOString(),
+    updatedAt: new Date(Date.now() - 4 * 60000).toISOString(),
+  },
+  {
+    id: 'EPK-2026-102',
+    queueTicket: 'B-102',
+    parentId: '164',
+    parentName: 'Aadde Bontu Tadesse',
+    parentPhone: '0913882210',
+    studentId: '154',
+    studentName: 'Hawi Tadesse Bekele',
+    gradeLevel: 'KG 2 - Montessori',
+    arrivalMode: 'walk_in',
+    gateZone: 'KG Gate B',
+    etaMinutes: 0,
+    note: 'Waiting at KG security desk with ID card',
+    status: 'dispatched_from_class',
+    createdAt: new Date(Date.now() - 12 * 60000).toISOString(),
+    updatedAt: new Date(Date.now() - 6 * 60000).toISOString(),
+    dispatchedBy: 'Barsiisaa Chala Merga',
+  },
+  {
+    id: 'EPK-2026-103',
+    queueTicket: 'A-103',
+    parentId: '165',
+    parentName: 'Obbo Kebede Alemu',
+    parentPhone: '0922334455',
+    studentId: '156',
+    studentName: 'Daraaraa Kebede',
+    gradeLevel: 'Grade 4 - Section A',
+    arrivalMode: 'bajaj',
+    gateZone: 'Main Gate A',
+    etaMinutes: 0,
+    note: 'Morning permission pickup',
+    status: 'handed_over',
+    createdAt: new Date(Date.now() - 65 * 60000).toISOString(),
+    updatedAt: new Date(Date.now() - 50 * 60000).toISOString(),
+    dispatchedBy: 'Barsiisaa Chala Merga',
+    handedOverBy: 'Security Desk Main Gate',
+  },
+];
+
+export function getStoredExpressPickupQueue(): ExpressPickupRequest[] {
+  return loadOrSeed<ExpressPickupRequest[]>(EXPRESS_PICKUP_KEY, INITIAL_EXPRESS_PICKUP_QUEUE);
+}
+
+export function saveAllExpressPickupQueue(items: ExpressPickupRequest[]): void {
+  saveItem(EXPRESS_PICKUP_KEY, items);
+}
+
+export function createExpressPickupArrival(input: {
+  parentId: string;
+  parentName: string;
+  parentPhone: string;
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  arrivalMode: 'car' | 'bajaj' | 'walk_in';
+  gateZone: 'Main Gate A' | 'KG Gate B';
+  etaMinutes: number;
+  note?: string;
+}): ExpressPickupRequest {
+  const existing = getStoredExpressPickupQueue();
+  const num = 104 + existing.length;
+  const prefix = input.gateZone === 'KG Gate B' ? 'B' : 'A';
+  const nowIso = new Date().toISOString();
+  const created: ExpressPickupRequest = {
+    id: `EPK-${Date.now().toString().slice(-6)}`,
+    queueTicket: `${prefix}-${num}`,
+    parentId: input.parentId,
+    parentName: input.parentName,
+    parentPhone: input.parentPhone,
+    studentId: input.studentId,
+    studentName: input.studentName,
+    gradeLevel: input.gradeLevel,
+    arrivalMode: input.arrivalMode,
+    gateZone: input.gateZone,
+    etaMinutes: input.etaMinutes,
+    note: input.note?.trim() || '',
+    status: 'arrived',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  saveAllExpressPickupQueue([created, ...existing]);
+
+  const notif: AppNotification = {
+    id: `NTF-PKP-${Date.now().toString().slice(-5)}`,
+    eventType: 'notice_board',
+    title: `Fudhannaa Saffisaa (${created.queueTicket}): ${created.studentName}`,
+    message: `${created.parentName} (${created.gateZone}, ETA ${created.etaMinutes} min) barataa fudhachuuf gaheera.`,
+    createdAt: nowIso.slice(0, 16).replace('T', ' '),
+    priority: 'urgent',
+    targetAudience: 'teachers',
+    relatedRequestId: created.id,
+    readByKeys: [],
+  };
+  saveAllNotifications([notif, ...getStoredNotifications().slice(0, 49)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+  return created;
+}
+
+export function advanceExpressPickupStatus(
+  id: string,
+  nextStatus: 'dispatched_from_class' | 'handed_over',
+  actorName: string
+): ExpressPickupRequest | null {
+  const existing = getStoredExpressPickupQueue();
+  const nowIso = new Date().toISOString();
+  let updatedItem: ExpressPickupRequest | null = null;
+  const next = existing.map((item) => {
+    if (item.id !== id) return item;
+    updatedItem = {
+      ...item,
+      status: nextStatus,
+      updatedAt: nowIso,
+      dispatchedBy:
+        nextStatus === 'dispatched_from_class'
+          ? actorName
+          : item.dispatchedBy || actorName,
+      handedOverBy: nextStatus === 'handed_over' ? actorName : item.handedOverBy,
+    };
+    return updatedItem;
+  });
+  if (!updatedItem) return null;
+  saveAllExpressPickupQueue(next);
+
+  const target = updatedItem as ExpressPickupRequest;
+  const notif: AppNotification = {
+    id: `NTF-PKU-${Date.now().toString().slice(-5)}`,
+    eventType: 'admin_reply',
+    title:
+      nextStatus === 'dispatched_from_class'
+        ? `Barataan Daree Baheera (${target.queueTicket})`
+        : `Harkaan Kennuun Xumurameera (${target.queueTicket})`,
+    message:
+      nextStatus === 'dispatched_from_class'
+        ? `${target.studentName} gara ${target.gateZone} ergameera (${actorName}).`
+        : `${target.studentName} nagayaan maatiitti kennameera (${actorName}).`,
+    createdAt: nowIso.slice(0, 16).replace('T', ' '),
+    priority: 'urgent',
+    targetAudience: 'parents',
+    targetUserId: target.parentId,
+    relatedRequestId: target.id,
+    readByKeys: [],
+  };
+  saveAllNotifications([notif, ...getStoredNotifications().slice(0, 49)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+  return target;
+}
+
+// =========================================================================
+// 44. READING CHALLENGE & HOUSE CUP LEADERBOARD
+// =========================================================================
+const READING_CHALLENGE_KEY = 'cha_reading_challenge_v1';
+
+export const CHILIMO_HOUSES: ChilimoHouseName[] = ['Odaa', 'Chilimo', 'Burayu', 'Gibe'];
+
+export function getStudentHouse(studentId: string): ChilimoHouseName {
+  if (studentId === '151') return 'Odaa';
+  const sum = studentId.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  return CHILIMO_HOUSES[sum % CHILIMO_HOUSES.length];
+}
+
+const INITIAL_READING_LOGS: ReadingChallengeLog[] = [
+  {
+    id: 'RDC-2026-01',
+    studentId: '151',
+    studentName: 'Biqila Tolera Gemeda',
+    gradeLevel: 'Grade 7 - Section B',
+    house: 'Odaa',
+    bookTitle: 'Seenaa fi Aadaa Oromoo (Oromia Heritage Reader)',
+    bookCategory: 'Afaan Oromoo & History',
+    pagesRead: 48,
+    quizScorePercent: 100,
+    pointsAwarded: 50,
+    loggedAt: '2026-03-22',
+    verifiedByTeacher: true,
+    teacherNote: 'Qormaata hubannoo 100% hojjette!',
+  },
+  {
+    id: 'RDC-2026-02',
+    studentId: '152',
+    studentName: 'Lensa Bekele Hundessa',
+    gradeLevel: 'Grade 8 - Section A',
+    house: 'Chilimo',
+    bookTitle: 'Applied General Science Lab Companion',
+    bookCategory: 'STEM & Science',
+    pagesRead: 62,
+    quizScorePercent: 100,
+    pointsAwarded: 52,
+    loggedAt: '2026-03-21',
+    verifiedByTeacher: true,
+    teacherNote: 'Strong physics chapter synthesis.',
+  },
+  {
+    id: 'RDC-2026-03',
+    studentId: '154',
+    studentName: 'Hawi Tadesse Bekele',
+    gradeLevel: 'Grade 5 - Section A',
+    house: 'Burayu',
+    bookTitle: 'Qubee & Odaa Illustrated Stories',
+    bookCategory: 'Story & Literature',
+    pagesRead: 35,
+    quizScorePercent: 67,
+    pointsAwarded: 27,
+    loggedAt: '2026-03-20',
+    verifiedByTeacher: true,
+  },
+  {
+    id: 'RDC-2026-04',
+    studentId: '156',
+    studentName: 'Daraaraa Kebede',
+    gradeLevel: 'Grade 4 - Section A',
+    house: 'Gibe',
+    bookTitle: 'Essential English Grammar & Short Essays',
+    bookCategory: 'English Language',
+    pagesRead: 40,
+    quizScorePercent: 100,
+    pointsAwarded: 38,
+    loggedAt: '2026-03-19',
+    verifiedByTeacher: false,
+  },
+  {
+    id: 'RDC-2026-05',
+    studentId: '155',
+    studentName: 'Bonsa Girma Tulu',
+    gradeLevel: 'Grade 6 - Section B',
+    house: 'Odaa',
+    bookTitle: 'Mathematics Problem Solving Olympiad Prep',
+    bookCategory: 'Mathematics',
+    pagesRead: 55,
+    quizScorePercent: 100,
+    pointsAwarded: 41,
+    loggedAt: '2026-03-18',
+    verifiedByTeacher: true,
+  },
+];
+
+export function getStoredReadingLogs(): ReadingChallengeLog[] {
+  return loadOrSeed<ReadingChallengeLog[]>(READING_CHALLENGE_KEY, INITIAL_READING_LOGS);
+}
+
+export function saveAllReadingLogs(logs: ReadingChallengeLog[]): void {
+  saveItem(READING_CHALLENGE_KEY, logs);
+}
+
+export function submitReadingChallengeLog(input: {
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  house: ChilimoHouseName;
+  bookTitle: string;
+  bookCategory: string;
+  pagesRead: number;
+  quizScorePercent: number;
+}): ReadingChallengeLog {
+  const existing = getStoredReadingLogs();
+  const basePagePts = Math.min(35, Math.max(5, Math.round(input.pagesRead / 4)));
+  const quizPts = Math.round((input.quizScorePercent / 100) * 30);
+  const pointsAwarded = basePagePts + quizPts;
+  const nowDate = new Date().toISOString().slice(0, 10);
+
+  const created: ReadingChallengeLog = {
+    id: `RDC-${Date.now().toString().slice(-6)}`,
+    studentId: input.studentId,
+    studentName: input.studentName,
+    gradeLevel: input.gradeLevel,
+    house: input.house,
+    bookTitle: input.bookTitle,
+    bookCategory: input.bookCategory,
+    pagesRead: input.pagesRead,
+    quizScorePercent: input.quizScorePercent,
+    pointsAwarded,
+    loggedAt: nowDate,
+    verifiedByTeacher: input.quizScorePercent === 100,
+  };
+  saveAllReadingLogs([created, ...existing]);
+
+  const notif: AppNotification = {
+    id: `NTF-RDC-${Date.now().toString().slice(-5)}`,
+    eventType: 'notice_board',
+    title: `Qabxii Dubbisa (${created.house} House +${pointsAwarded} pts)`,
+    message: `${created.studentName} kitaaba "${created.bookTitle}" (${created.pagesRead} fuula) dubbisee qabxii ${pointsAwarded} argate.`,
+    createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    priority: 'normal',
+    targetAudience: 'students',
+    relatedRequestId: created.id,
+    readByKeys: [],
+  };
+  saveAllNotifications([notif, ...getStoredNotifications().slice(0, 49)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+  return created;
+}
+
+export function verifyAndBonusReadingLog(
+  id: string,
+  bonusPoints: number,
+  teacherNote: string
+): ReadingChallengeLog | null {
+  const existing = getStoredReadingLogs();
+  let updated: ReadingChallengeLog | null = null;
+  const next = existing.map((log) => {
+    if (log.id !== id) return log;
+    updated = {
+      ...log,
+      verifiedByTeacher: true,
+      pointsAwarded: log.pointsAwarded + Math.max(0, bonusPoints),
+      teacherNote: teacherNote.trim() || log.teacherNote || 'Verified by teacher',
+    };
+    return updated;
+  });
+  if (!updated) return null;
+  saveAllReadingLogs(next);
+
+  const item = updated as ReadingChallengeLog;
+  const notif: AppNotification = {
+    id: `NTF-RDV-${Date.now().toString().slice(-5)}`,
+    eventType: 'admin_reply',
+    title: `Dubbisni Mirkanaa'e (+${bonusPoints} Bonus • ${item.house})`,
+    message: `${item.bookTitle} barsiisaan mirkanaa'eera. ${item.teacherNote || ''}`,
+    createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    priority: 'normal',
+    targetAudience: 'students',
+    targetUserId: item.studentId,
+    relatedRequestId: item.id,
+    readByKeys: [],
+  };
+  saveAllNotifications([notif, ...getStoredNotifications().slice(0, 49)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+  return item;
+}
+
+// =========================================================================
+// 45. TRILINGUAL ACADEMIC ADVISOR & WEAKNESS FINDER PLANS
+// =========================================================================
+const ACADEMIC_ADVISORY_KEY = 'cha_academic_advisory_v1';
+
+const INITIAL_ACADEMIC_ACTION_PLANS: AcademicStudyActionPlan[] = [
+  {
+    id: 'ADP-2026-01',
+    studentId: '151',
+    studentName: 'Biqila Tolera Gemeda',
+    gradeLevel: 'Grade 7 - Section B',
+    focusSubject: 'Social Studies & Civics',
+    currentScore: 84,
+    targetScore: 92,
+    routineOm:
+      'Guyyaatti daqiiqaa 20 kaappitaalaa fi kaartaa Itoophiyaa shaakali; torbanitti gaaffilee gabaabaa 5 barreessi.',
+    routineEn:
+      'Practice Ethiopian regional map coordinates 20 min daily and write 5 concise short-answer summaries weekly.',
+    routineAm:
+      'በቀን ለ20 ደቂቃ የኢትዮጵያን ካርታ እና ዋና ዋና ታሪካዊ ነጥቦች ይለማመዱ፤ በሳምንት 5 አጫጭር ማጠቃለያዎችን ይጻፉ።',
+    createdBy: 'Barsiisaa Chala Merga',
+    createdAt: '2026-03-19',
+    parentAcknowledged: true,
+    acknowledgedAt: '2026-03-20',
+  },
+  {
+    id: 'ADP-2026-02',
+    studentId: '154',
+    studentName: 'Hawi Tadesse Bekele',
+    gradeLevel: 'Grade 5 - Section A',
+    focusSubject: 'Mathematics & Fractions',
+    currentScore: 71,
+    targetScore: 85,
+    routineOm:
+      'Halkan hunda shaakala herrega firaakshinii 6 hojjedhu; guyyoota Roobii fi Jimaataa kilabii herregaa irratti hirmaadhu.',
+    routineEn:
+      'Solve 6 fraction word problems every evening and attend Wednesday/Friday peer math clinic.',
+    routineAm:
+      'በየቀኑ ምሽት 6 የክፍልፋይ ሂሳብ ጥያቄዎችን ይስሩ እና ረቡዕ/አርብ የሂሳብ ድጋፍ ክፍል ይሳተፉ።',
+    createdBy: 'Ato Getachew Abebe',
+    createdAt: '2026-03-21',
+    parentAcknowledged: false,
+  },
+];
+
+export function getStoredAcademicPlans(): AcademicStudyActionPlan[] {
+  return loadOrSeed<AcademicStudyActionPlan[]>(ACADEMIC_ADVISORY_KEY, INITIAL_ACADEMIC_ACTION_PLANS);
+}
+
+export function saveAllAcademicPlans(plans: AcademicStudyActionPlan[]): void {
+  saveItem(ACADEMIC_ADVISORY_KEY, plans);
+}
+
+export function upsertAcademicActionPlan(
+  planInput: Omit<AcademicStudyActionPlan, 'id' | 'createdAt' | 'parentAcknowledged' | 'acknowledgedAt'>
+): AcademicStudyActionPlan {
+  const existing = getStoredAcademicPlans();
+  const idx = existing.findIndex(
+    (p) =>
+      p.studentId === planInput.studentId &&
+      p.focusSubject.toLowerCase() === planInput.focusSubject.toLowerCase()
+  );
+  const nowDate = new Date().toISOString().slice(0, 10);
+  let savedPlan: AcademicStudyActionPlan;
+  if (idx >= 0) {
+    savedPlan = {
+      ...existing[idx],
+      ...planInput,
+      createdAt: nowDate,
+      parentAcknowledged: false,
+    };
+    const next = [...existing];
+    next[idx] = savedPlan;
+    saveAllAcademicPlans(next);
+  } else {
+    savedPlan = {
+      ...planInput,
+      id: `ADP-${Date.now().toString().slice(-6)}`,
+      createdAt: nowDate,
+      parentAcknowledged: false,
+    };
+    saveAllAcademicPlans([savedPlan, ...existing]);
+  }
+
+  const notif: AppNotification = {
+    id: `NTF-ADP-${Date.now().toString().slice(-5)}`,
+    eventType: 'notice_board',
+    title: `Karoora Qo'annoo Haaraa: ${savedPlan.focusSubject}`,
+    message: `${savedPlan.studentName} (${savedPlan.currentScore}% -> ${savedPlan.targetScore}%) karoorri qo'annoo afaan sadiin qophaa'eera.`,
+    createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    priority: 'normal',
+    targetAudience: 'parents',
+    relatedRequestId: savedPlan.id,
+    readByKeys: [],
+  };
+  saveAllNotifications([notif, ...getStoredNotifications().slice(0, 49)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+  return savedPlan;
+}
+
+export function acknowledgeAcademicActionPlan(
+  planId: string,
+  parentName: string
+): AcademicStudyActionPlan | null {
+  const existing = getStoredAcademicPlans();
+  const nowDate = new Date().toISOString().slice(0, 10);
+  let updated: AcademicStudyActionPlan | null = null;
+  const next = existing.map((p) => {
+    if (p.id !== planId) return p;
+    updated = { ...p, parentAcknowledged: true, acknowledgedAt: nowDate };
+    return updated;
+  });
+  if (!updated) return null;
+  saveAllAcademicPlans(next);
+
+  const item = updated as AcademicStudyActionPlan;
+  const notif: AppNotification = {
+    id: `NTF-ADA-${Date.now().toString().slice(-5)}`,
+    eventType: 'admin_reply',
+    title: `Maatiin Karoora Qo'annoo Mirkaneesse`,
+    message: `${parentName} karoora qo'annoo "${item.focusSubject}" kan ${item.studentName} hordofuuf mirkaneessaniiru.`,
+    createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    priority: 'normal',
+    targetAudience: 'teachers',
+    relatedRequestId: item.id,
+    readByKeys: [],
+  };
+  saveAllNotifications([notif, ...getStoredNotifications().slice(0, 49)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+  return item;
+}
+
+// =========================================================================
+// 46. TEACHER OVERTIME, BONUS & ALLOWANCE TRACKER
+// =========================================================================
+const TEACHER_OVERTIME_KEY = 'cha_teacher_overtime_v1';
+
+const INITIAL_TEACHER_OVERTIME: TeacherOvertimeEntry[] = [
+  {
+    id: 'OVR-2026-01',
+    teacherId: '153',
+    teacherName: 'Barsiisaa Chala Merga',
+    department: 'General Science & Afaan Oromoo',
+    entryType: 'exam_prep_duty',
+    hoursOrSessions: 12,
+    rateEtb: 280,
+    totalEtb: 3360,
+    monthLabel: 'Bitootessa 2026 (March)',
+    notes: 'Grade 8 Oromia Regional Science Saturday tutorial sessions',
+    status: 'approved',
+    recordedBy: 'Admin Diriba Gemechu',
+    approvedBy: 'Admin Diriba Gemechu',
+    createdAt: '2026-03-20',
+  },
+  {
+    id: 'OVR-2026-02',
+    teacherId: '153',
+    teacherName: 'Barsiisaa Chala Merga',
+    department: 'General Science & Afaan Oromoo',
+    entryType: 'club_advisor',
+    hoursOrSessions: 6,
+    rateEtb: 250,
+    totalEtb: 1500,
+    monthLabel: 'Bitootessa 2026 (March)',
+    notes: 'STEM & Robotics After-School Club Coordination',
+    status: 'pending',
+    recordedBy: 'Barsiisaa Chala Merga',
+    createdAt: '2026-03-23',
+  },
+  {
+    id: 'OVR-2026-03',
+    teacherId: '158',
+    teacherName: 'Ms. Bethlehem Dawit',
+    department: 'English Language',
+    entryType: 'overtime_period',
+    hoursOrSessions: 8,
+    rateEtb: 240,
+    totalEtb: 1920,
+    monthLabel: 'Bitootessa 2026 (March)',
+    notes: 'Substitute cover for Grade 6 & Debate Coaching',
+    status: 'paid',
+    recordedBy: 'Admin Diriba Gemechu',
+    approvedBy: 'Admin Diriba Gemechu',
+    createdAt: '2026-03-14',
+  },
+  {
+    id: 'OVR-2026-04',
+    teacherId: '159',
+    teacherName: 'Ato Getachew Abebe',
+    department: 'Mathematics',
+    entryType: 'merit_bonus',
+    hoursOrSessions: 1,
+    rateEtb: 2500,
+    totalEtb: 2500,
+    monthLabel: 'Guraandhala 2026 (February)',
+    notes: 'Best Grade 7-8 Math Olympiad Preparation Award',
+    status: 'paid',
+    recordedBy: 'Admin Diriba Gemechu',
+    approvedBy: 'Admin Diriba Gemechu',
+    createdAt: '2026-02-27',
+  },
+];
+
+export function getStoredTeacherOvertime(): TeacherOvertimeEntry[] {
+  return loadOrSeed<TeacherOvertimeEntry[]>(TEACHER_OVERTIME_KEY, INITIAL_TEACHER_OVERTIME);
+}
+
+export function saveAllTeacherOvertime(entries: TeacherOvertimeEntry[]): void {
+  saveItem(TEACHER_OVERTIME_KEY, entries);
+}
+
+export function addTeacherOvertimeEntry(input: {
+  teacherId: string;
+  teacherName: string;
+  department: string;
+  entryType: TeacherOvertimeEntry['entryType'];
+  hoursOrSessions: number;
+  rateEtb: number;
+  monthLabel: string;
+  notes: string;
+  recordedBy: string;
+}): TeacherOvertimeEntry {
+  const existing = getStoredTeacherOvertime();
+  const totalEtb = Math.round(input.hoursOrSessions * input.rateEtb);
+  const created: TeacherOvertimeEntry = {
+    id: `OVR-${Date.now().toString().slice(-6)}`,
+    teacherId: input.teacherId,
+    teacherName: input.teacherName,
+    department: input.department,
+    entryType: input.entryType,
+    hoursOrSessions: input.hoursOrSessions,
+    rateEtb: input.rateEtb,
+    totalEtb,
+    monthLabel: input.monthLabel,
+    notes: input.notes.trim(),
+    status: 'pending',
+    recordedBy: input.recordedBy,
+    createdAt: new Date().toISOString().slice(0, 10),
+  };
+  saveAllTeacherOvertime([created, ...existing]);
+
+  const notif: AppNotification = {
+    id: `NTF-OVR-${Date.now().toString().slice(-5)}`,
+    eventType: 'admin_inbox',
+    title: `Overtime Haaraa: ${created.teacherName} (${created.totalEtb.toLocaleString()} ETB)`,
+    message: `${created.monthLabel} — ${created.hoursOrSessions} x ${created.rateEtb} ETB (${created.notes || created.entryType}).`,
+    createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    priority: 'normal',
+    targetAudience: 'admin',
+    relatedRequestId: created.id,
+    readByKeys: [],
+  };
+  saveAllNotifications([notif, ...getStoredNotifications().slice(0, 49)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+  return created;
+}
+
+export function updateTeacherOvertimeStatus(
+  id: string,
+  nextStatus: 'approved' | 'paid',
+  adminName: string
+): TeacherOvertimeEntry | null {
+  const existing = getStoredTeacherOvertime();
+  const targetPrev = existing.find((e) => e.id === id);
+  if (!targetPrev) return null;
+
+  let updatedEntry: TeacherOvertimeEntry | null = null;
+  const next = existing.map((entry) => {
+    if (entry.id !== id) return entry;
+    updatedEntry = {
+      ...entry,
+      status: nextStatus,
+      approvedBy: adminName,
+    };
+    return updatedEntry;
+  });
+  if (!updatedEntry) return null;
+  saveAllTeacherOvertime(next);
+
+  const item = updatedEntry as TeacherOvertimeEntry;
+  if (nextStatus === 'paid' && targetPrev.status !== 'paid') {
+    const existingFin = getStoredFinanceTransactions();
+    const tx: FinanceTransaction = {
+      id: `FIN-OVR-${Date.now().toString().slice(-6)}`,
+      date: new Date().toISOString().slice(0, 10),
+      type: 'expense',
+      category: 'Salary',
+      description: `Teacher Overtime & Allowance (${item.teacherName} — ${item.monthLabel}: ${item.entryType})`,
+      amount: item.totalEtb,
+      paymentMethod: 'Bank Transfer',
+      voucherRef: item.id,
+      recordedBy: adminName,
+      status: 'approved',
+      auditStatus: 'verified',
+      auditedBy: adminName,
+      auditNotes: item.notes,
+    };
+    saveAllFinanceTransactions([tx, ...existingFin]);
+  }
+
+  const notif: AppNotification = {
+    id: `NTF-OVP-${Date.now().toString().slice(-5)}`,
+    eventType: 'admin_reply',
+    title:
+      nextStatus === 'paid'
+        ? `Kaffaltiin Overtime Raawwatame (${item.totalEtb.toLocaleString()} ETB)`
+        : `Overtime Mirkanaa'e (${item.totalEtb.toLocaleString()} ETB)`,
+    message: `${item.monthLabel} (${item.entryType}) by ${adminName}${
+      nextStatus === 'paid' ? ' — Recorded in Finance Ledger.' : '.'
+    }`,
+    createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    priority: 'urgent',
+    targetAudience: 'teachers',
+    targetUserId: item.teacherId,
+    relatedRequestId: item.id,
+    readByKeys: [],
+  };
+  saveAllNotifications([notif, ...getStoredNotifications().slice(0, 49)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+  return item;
+}
+
+// =========================================================================
+// 47. SCHOOL UNIFORM, BOOKSTORE & SUPPLY STORE
+// =========================================================================
+const STORE_ITEMS_KEY = 'cha_school_store_items_v1';
+const STORE_ORDERS_KEY = 'cha_school_store_orders_v1';
+
+const INITIAL_STORE_ITEMS: SchoolStoreItem[] = [
+  {
+    id: 'ITM-UNI-01',
+    sku: 'CHA-BLZ-26',
+    nameOm: 'Yuunifoormii Chilimo Blazer & Qamisii',
+    nameEn: 'Chilimo Academy Crest Blazer & Shirt',
+    category: 'Uniform',
+    priceEtb: 1450,
+    stockCount: 42,
+    sizesAvailable: ['Age 4-6 (KG)', 'Age 7-10', 'Age 11-14', 'XL'],
+  },
+  {
+    id: 'ITM-SPT-02',
+    sku: 'CHA-PEK-26',
+    nameOm: 'Uffata Ispoortii (Tracksuit & T-Shirt)',
+    nameEn: 'PE & House Sports Tracksuit Kit',
+    category: 'Sports',
+    priceEtb: 980,
+    stockCount: 35,
+    sizesAvailable: ['Small (KG)', 'Medium', 'Large', 'XL'],
+  },
+  {
+    id: 'ITM-BKS-03',
+    sku: 'CHA-TXT-G78',
+    nameOm: 'Kuusaa Kitaabota & Shaakala Kutaa 7–8',
+    nameEn: 'Grade 7–8 Core Textbooks & G8 Prep Pack',
+    category: 'Bookstore',
+    priceEtb: 1200,
+    stockCount: 28,
+    sizesAvailable: ['Grade 7 Set', 'Grade 8 Prep Set'],
+  },
+  {
+    id: 'ITM-STN-04',
+    sku: 'CHA-EXB-12',
+    nameOm: 'Dabtara Brandii Chilimo (12 Pack) & Qalama',
+    nameEn: 'Chilimo Branded Exercise Books (12-Pack)',
+    category: 'Stationery',
+    priceEtb: 650,
+    stockCount: 90,
+    sizesAvailable: ['Single Line (100p)', 'Squared Math (100p)', 'KG Drawing Book'],
+  },
+];
+
+const INITIAL_STORE_ORDERS: SchoolStoreOrder[] = [
+  {
+    id: 'ORD-2026-101',
+    buyerId: '163',
+    buyerName: 'Obbo Tolera Gemeda',
+    studentId: '151',
+    studentName: 'Biqila Tolera Gemeda',
+    gradeLevel: 'Grade 7 - Section B',
+    itemId: 'ITM-BKS-03',
+    itemName: 'Chilimo Branded & Grade 7 Core Textbooks',
+    sizeOrVariant: 'Grade 7 Set',
+    quantity: 1,
+    totalEtb: 1200,
+    paymentMethod: 'Telebirr',
+    paymentRef: 'TLB-STR-4410',
+    status: 'ready_for_pickup',
+    orderedAt: '2026-11-24',
+    handledBy: 'Bursar Office',
+  },
+  {
+    id: 'ORD-2026-102',
+    buyerId: '164',
+    buyerName: 'Aadde Bontu Tadesse',
+    studentId: '154',
+    studentName: 'Hawi Tadesse Bekele',
+    gradeLevel: 'KG 2 - Montessori',
+    itemId: 'ITM-UNI-01',
+    itemName: 'Chilimo Academy Crest Blazer & Shirt',
+    sizeOrVariant: 'Age 4-6 (KG)',
+    quantity: 1,
+    totalEtb: 1450,
+    paymentMethod: 'CBE',
+    paymentRef: 'CBE-89102',
+    status: 'pending',
+    orderedAt: '2026-11-26',
+  },
+];
+
+export function getStoredStoreItems(): SchoolStoreItem[] {
+  return loadOrSeed<SchoolStoreItem[]>(STORE_ITEMS_KEY, INITIAL_STORE_ITEMS);
+}
+
+export function saveAllStoreItems(items: SchoolStoreItem[]): void {
+  saveItem(STORE_ITEMS_KEY, items);
+}
+
+export function getStoredStoreOrders(): SchoolStoreOrder[] {
+  return loadOrSeed<SchoolStoreOrder[]>(STORE_ORDERS_KEY, INITIAL_STORE_ORDERS);
+}
+
+export function saveAllStoreOrders(orders: SchoolStoreOrder[]): void {
+  saveItem(STORE_ORDERS_KEY, orders);
+}
+
+export function addStoreCatalogItem(input: Omit<SchoolStoreItem, 'id'>): SchoolStoreItem {
+  const items = getStoredStoreItems();
+  const created: SchoolStoreItem = {
+    ...input,
+    id: `ITM-${Date.now().toString().slice(-5)}`,
+  };
+  saveAllStoreItems([created, ...items]);
+  return created;
+}
+
+export function placeStoreOrder(input: {
+  buyerId: string;
+  buyerName: string;
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  itemId: string;
+  sizeOrVariant: string;
+  quantity: number;
+  paymentMethod: 'Telebirr' | 'CBE' | 'Cash';
+  paymentRef?: string;
+}): SchoolStoreOrder | null {
+  const items = getStoredStoreItems();
+  const item = items.find((i) => i.id === input.itemId);
+  if (!item) return null;
+
+  const qty = Math.max(1, Math.min(item.stockCount || 1, input.quantity));
+  const created: SchoolStoreOrder = {
+    id: `ORD-${Date.now().toString().slice(-6)}`,
+    buyerId: input.buyerId,
+    buyerName: input.buyerName,
+    studentId: input.studentId,
+    studentName: input.studentName,
+    gradeLevel: input.gradeLevel,
+    itemId: item.id,
+    itemName: item.nameEn,
+    sizeOrVariant: input.sizeOrVariant,
+    quantity: qty,
+    totalEtb: item.priceEtb * qty,
+    paymentMethod: input.paymentMethod,
+    paymentRef: input.paymentRef?.trim() || undefined,
+    status: 'pending',
+    orderedAt: new Date().toISOString().slice(0, 10),
+  };
+
+  saveAllStoreOrders([created, ...getStoredStoreOrders()]);
+  const notif: AppNotification = {
+    id: `NTF-STR-${Date.now().toString().slice(-5)}`,
+    eventType: 'admin_inbox',
+    title: `Ajaja Dukaanii Haaraa: ${created.itemName}`,
+    message: `${created.studentName} (${created.sizeOrVariant} x${created.quantity}) — ${created.totalEtb.toLocaleString()} ETB (${created.paymentMethod}).`,
+    createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    priority: 'normal',
+    targetAudience: 'admin',
+    relatedRequestId: created.id,
+    readByKeys: [],
+  };
+  saveAllNotifications([notif, ...getStoredNotifications().slice(0, 49)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+  return created;
+}
+
+export function advanceStoreOrderStatus(
+  orderId: string,
+  nextStatus: 'ready_for_pickup' | 'delivered',
+  actorName: string
+): SchoolStoreOrder | null {
+  const orders = getStoredStoreOrders();
+  const prev = orders.find((o) => o.id === orderId);
+  if (!prev) return null;
+
+  let updatedOrder: SchoolStoreOrder | null = null;
+  const nextOrders = orders.map((o) => {
+    if (o.id !== orderId) return o;
+    updatedOrder = { ...o, status: nextStatus, handledBy: actorName };
+    return updatedOrder;
+  });
+  if (!updatedOrder) return null;
+  saveAllStoreOrders(nextOrders);
+
+  const ord = updatedOrder as SchoolStoreOrder;
+  if (nextStatus === 'delivered' && prev.status !== 'delivered') {
+    // Deduct stock & record finance income
+    const nextItems = getStoredStoreItems().map((it) =>
+      it.id === ord.itemId
+        ? { ...it, stockCount: Math.max(0, it.stockCount - ord.quantity) }
+        : it
+    );
+    saveAllStoreItems(nextItems);
+
+    const tx: FinanceTransaction = {
+      id: `FIN-STR-${Date.now().toString().slice(-6)}`,
+      date: new Date().toISOString().slice(0, 10),
+      type: 'income',
+      category: 'Books',
+      description: `School Store Sale (${ord.itemName} x${ord.quantity} — ${ord.studentName})`,
+      amount: ord.totalEtb,
+      paymentMethod: ord.paymentMethod,
+      studentId: ord.studentId,
+      receiptRef: ord.paymentRef || ord.id,
+      recordedBy: actorName,
+      status: 'approved',
+      auditStatus: 'verified',
+      auditedBy: actorName,
+    };
+    saveAllFinanceTransactions([tx, ...getStoredFinanceTransactions()]);
+  }
+
+  const notif: AppNotification = {
+    id: `NTF-STO-${Date.now().toString().slice(-5)}`,
+    eventType: 'admin_reply',
+    title:
+      nextStatus === 'ready_for_pickup'
+        ? `Ajajni Dukaanii Qophaa'eera (${ord.id})`
+        : `Meeshaan Dukaanii Kennameera (${ord.id})`,
+    message: `${ord.itemName} (${ord.sizeOrVariant}) kan ${ord.studentName} ${
+      nextStatus === 'ready_for_pickup' ? 'waajjira kuusaatti qophaa’eera.' : 'harkaan kennameera.'
+    }`,
+    createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    priority: 'normal',
+    targetAudience: 'parents',
+    targetUserId: ord.buyerId,
+    relatedRequestId: ord.id,
+    readByKeys: [],
+  };
+  saveAllNotifications([notif, ...getStoredNotifications().slice(0, 49)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+  return ord;
+}
+
+// =========================================================================
+// 48. END-OF-YEAR STUDENT CLEARANCE & CAMPUS LOST-AND-FOUND DESK
+// =========================================================================
+const CLEARANCES_KEY = 'cha_student_clearances_v1';
+const LOST_FOUND_KEY = 'cha_lost_and_found_v1';
+
+const INITIAL_CLEARANCES: StudentClearanceRecord[] = [
+  {
+    id: 'CLR-2026-151',
+    studentId: '151',
+    studentName: 'Biqila Tolera Gemeda',
+    gradeLevel: 'Grade 7 - Section B',
+    academicYear: '2025/2026 (2018 A.L.I)',
+    libraryCleared: true,
+    financeCleared: false,
+    labSportsCleared: true,
+    homeroomCleared: true,
+    remarks: 'Pending Semester 2 monthly fee balance clearance before final certificate.',
+    updatedBy: 'Admin Diriba Gemechu',
+    updatedAt: '2026-11-24',
+  },
+  {
+    id: 'CLR-2026-152',
+    studentId: '152',
+    studentName: 'Lensa Bekele Hundessa',
+    gradeLevel: 'Grade 8 - Section A',
+    academicYear: '2025/2026 (2018 A.L.I)',
+    libraryCleared: true,
+    financeCleared: true,
+    labSportsCleared: true,
+    homeroomCleared: true,
+    remarks: 'Fully cleared for Grade 8 Ministry Transcript & Transfer Certificate.',
+    updatedBy: 'Barsiisaa Chala Merga',
+    updatedAt: '2026-11-25',
+  },
+];
+
+const INITIAL_LOST_FOUND: LostFoundItem[] = [
+  {
+    id: 'LNF-2026-01',
+    itemName: 'Navy Chilimo Academy Sweater (Size M)',
+    category: 'Uniform',
+    locationFound: 'Main Football Field Bench',
+    dateFound: '2026-11-25',
+    description: 'Clean navy crest sweater left after afternoon PE class.',
+    status: 'unclaimed',
+    postedBy: 'Barsiisaa Chala Merga',
+  },
+  {
+    id: 'LNF-2026-02',
+    itemName: 'Blue Insulated Water Bottle & Lunchbox',
+    category: 'Bottle / Lunchbox',
+    locationFound: 'KG 2 Playground Gate B',
+    dateFound: '2026-11-24',
+    description: 'Has sticker label on bottom.',
+    status: 'claim_requested',
+    claimedById: '163',
+    claimedByName: 'Obbo Tolera Gemeda',
+    postedBy: 'Campus Security Desk',
+  },
+];
+
+export function getStoredStudentClearances(): StudentClearanceRecord[] {
+  return loadOrSeed<StudentClearanceRecord[]>(CLEARANCES_KEY, INITIAL_CLEARANCES);
+}
+
+export function saveAllStudentClearances(records: StudentClearanceRecord[]): void {
+  saveItem(CLEARANCES_KEY, records);
+}
+
+export function updateStudentClearance(
+  studentId: string,
+  studentName: string,
+  gradeLevel: string,
+  patch: Partial<Pick<StudentClearanceRecord, 'libraryCleared' | 'financeCleared' | 'labSportsCleared' | 'homeroomCleared' | 'remarks'>>,
+  actorName: string
+): StudentClearanceRecord {
+  const existing = getStoredStudentClearances();
+  const idx = existing.findIndex((r) => r.studentId === studentId);
+  const nowDate = new Date().toISOString().slice(0, 10);
+
+  // Automatic real checks from bills & library loans when refreshing
+  const unpaidBills = getStoredBills().filter(
+    (b) => b.studentId === studentId && b.status !== 'paid'
+  ).length;
+  const activeLoans = getStoredLibraryLoans().filter(
+    (l) => l.studentId === studentId && l.status !== 'returned'
+  ).length;
+
+  let saved: StudentClearanceRecord;
+  if (idx >= 0) {
+    saved = {
+      ...existing[idx],
+      ...patch,
+      updatedBy: actorName,
+      updatedAt: nowDate,
+    };
+    const next = [...existing];
+    next[idx] = saved;
+    saveAllStudentClearances(next);
+  } else {
+    saved = {
+      id: `CLR-2026-${studentId}`,
+      studentId,
+      studentName,
+      gradeLevel,
+      academicYear: '2025/2026 (2018 A.L.I)',
+      libraryCleared: patch.libraryCleared ?? activeLoans === 0,
+      financeCleared: patch.financeCleared ?? unpaidBills === 0,
+      labSportsCleared: patch.labSportsCleared ?? false,
+      homeroomCleared: patch.homeroomCleared ?? false,
+      remarks: patch.remarks || (unpaidBills > 0 ? `${unpaidBills} unpaid bill(s) remaining.` : 'In review.'),
+      updatedBy: actorName,
+      updatedAt: nowDate,
+    };
+    saveAllStudentClearances([saved, ...existing]);
+  }
+  return saved;
+}
+
+export function getStoredLostFoundItems(): LostFoundItem[] {
+  return loadOrSeed<LostFoundItem[]>(LOST_FOUND_KEY, INITIAL_LOST_FOUND);
+}
+
+export function saveAllLostFoundItems(items: LostFoundItem[]): void {
+  saveItem(LOST_FOUND_KEY, items);
+}
+
+export function postLostFoundItem(input: {
+  itemName: string;
+  category: LostFoundItem['category'];
+  locationFound: string;
+  description: string;
+  photoDataUrl?: string;
+  postedBy: string;
+}): LostFoundItem {
+  const created: LostFoundItem = {
+    id: `LNF-${Date.now().toString().slice(-6)}`,
+    itemName: input.itemName.trim(),
+    category: input.category,
+    locationFound: input.locationFound.trim(),
+    dateFound: new Date().toISOString().slice(0, 10),
+    description: input.description.trim(),
+    photoDataUrl: input.photoDataUrl,
+    status: 'unclaimed',
+    postedBy: input.postedBy,
+  };
+  saveAllLostFoundItems([created, ...getStoredLostFoundItems()]);
+  const notif: AppNotification = {
+    id: `NTF-LNF-${Date.now().toString().slice(-5)}`,
+    eventType: 'notice_board',
+    title: `Meeshaa Mooraa Keessatti Argame: ${created.itemName}`,
+    message: `Bakka argame: ${created.locationFound}. Abbaan waajjira nageenyaa irraa fudhadhaa.`,
+    createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    priority: 'normal',
+    targetAudience: 'all',
+    relatedRequestId: created.id,
+    readByKeys: [],
+  };
+  saveAllNotifications([notif, ...getStoredNotifications().slice(0, 49)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+  return created;
+}
+
+export function updateLostFoundStatus(
+  itemId: string,
+  nextStatus: 'claim_requested' | 'returned',
+  claimerId: string,
+  claimerName: string
+): LostFoundItem | null {
+  const existing = getStoredLostFoundItems();
+  let updated: LostFoundItem | null = null;
+  const next = existing.map((item) => {
+    if (item.id !== itemId) return item;
+    updated = {
+      ...item,
+      status: nextStatus,
+      claimedById: nextStatus === 'claim_requested' ? claimerId : item.claimedById || claimerId,
+      claimedByName: nextStatus === 'claim_requested' ? claimerName : item.claimedByName || claimerName,
+    };
+    return updated;
+  });
+  if (!updated) return null;
+  saveAllLostFoundItems(next);
+  return updated;
+}
+
+// =========================================================================
+// 49. DIGITAL FIELD TRIP & ACTIVITY E-CONSENT FORMS
+// =========================================================================
+const FIELD_TRIPS_KEY = 'cha_field_trips_v1';
+const FIELD_TRIP_CONSENTS_KEY = 'cha_field_trip_consents_v1';
+
+const INITIAL_FIELD_TRIPS: FieldTripEvent[] = [
+  {
+    id: 'TRP-2026-01',
+    title: 'Chilimo Natural Forest Eco-Science & Botany Excursion',
+    destination: 'Chilimo State Forest Conservation Reserve',
+    targetGrades: 'Grade 6 - Grade 8',
+    tripDate: '2026-12-08',
+    departureTime: '08:15 AM',
+    returnTime: '03:30 PM',
+    busAssigned: 'BUS-01 (Burayu Gefersa Line)',
+    leadTeacher: 'Barsiisaa Chala Merga',
+    feeEtb: 150,
+    safetyChecklist: 'First-aid kit, drinking water bottle, school ID card, hiking shoes',
+    createdAt: '2026-11-24',
+  },
+  {
+    id: 'TRP-2026-02',
+    title: 'Oromia Cultural Museum & Finfinne Science Dome Visit',
+    destination: 'Finfinne Science Museum & Cultural Center',
+    targetGrades: 'KG 3 - Grade 5',
+    tripDate: '2026-12-14',
+    departureTime: '08:30 AM',
+    returnTime: '02:45 PM',
+    busAssigned: 'BUS-02 (Burayu Keta Line)',
+    leadTeacher: 'Ms. Bethlehem Dawit',
+    feeEtb: 200,
+    safetyChecklist: 'Parent emergency phone, uniform sweater, snack pack without nuts',
+    createdAt: '2026-11-25',
+  },
+];
+
+const INITIAL_FIELD_TRIP_CONSENTS: FieldTripConsentRecord[] = [
+  {
+    id: 'CNS-2026-01',
+    tripId: 'TRP-2026-01',
+    studentId: '151',
+    studentName: 'Biqila Tolera Gemeda',
+    gradeLevel: 'Grade 7 - Section B',
+    parentId: '163',
+    parentName: 'Obbo Tolera Gemeda',
+    emergencyPhone: '0911456789',
+    allergyNote: 'No known allergies',
+    decision: 'approved',
+    signedAt: '2026-11-25 10:15',
+  },
+];
+
+export function getStoredFieldTrips(): FieldTripEvent[] {
+  return loadOrSeed<FieldTripEvent[]>(FIELD_TRIPS_KEY, INITIAL_FIELD_TRIPS);
+}
+
+export function saveAllFieldTrips(trips: FieldTripEvent[]): void {
+  saveItem(FIELD_TRIPS_KEY, trips);
+}
+
+export function getStoredFieldTripConsents(): FieldTripConsentRecord[] {
+  return loadOrSeed<FieldTripConsentRecord[]>(FIELD_TRIP_CONSENTS_KEY, INITIAL_FIELD_TRIP_CONSENTS);
+}
+
+export function saveAllFieldTripConsents(consents: FieldTripConsentRecord[]): void {
+  saveItem(FIELD_TRIP_CONSENTS_KEY, consents);
+}
+
+export function createFieldTripEvent(input: Omit<FieldTripEvent, 'id' | 'createdAt'>): FieldTripEvent {
+  const created: FieldTripEvent = {
+    ...input,
+    id: `TRP-${Date.now().toString().slice(-6)}`,
+    createdAt: new Date().toISOString().slice(0, 10),
+  };
+  saveAllFieldTrips([created, ...getStoredFieldTrips()]);
+
+  const notif: AppNotification = {
+    id: `NTF-TRP-${Date.now().toString().slice(-5)}`,
+    eventType: 'notice_board',
+    title: `Eeyyama Imala Barnootaa: ${created.title}`,
+    message: `${created.targetGrades} • ${created.tripDate} (${created.destination}). Maatiin portalii irraa e-consent mallatteessaa.`,
+    createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    priority: 'urgent',
+    targetAudience: 'parents',
+    relatedRequestId: created.id,
+    readByKeys: [],
+  };
+  saveAllNotifications([notif, ...getStoredNotifications().slice(0, 49)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+  return created;
+}
+
+export function signFieldTripConsent(input: {
+  tripId: string;
+  studentId: string;
+  studentName: string;
+  gradeLevel: string;
+  parentId: string;
+  parentName: string;
+  emergencyPhone: string;
+  allergyNote: string;
+  decision: 'approved' | 'declined';
+}): FieldTripConsentRecord {
+  const existing = getStoredFieldTripConsents();
+  const idx = existing.findIndex(
+    (c) => c.tripId === input.tripId && c.studentId === input.studentId
+  );
+  const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  let saved: FieldTripConsentRecord;
+  if (idx >= 0) {
+    saved = { ...existing[idx], ...input, signedAt: nowStr };
+    const next = [...existing];
+    next[idx] = saved;
+    saveAllFieldTripConsents(next);
+  } else {
+    saved = {
+      ...input,
+      id: `CNS-${Date.now().toString().slice(-6)}`,
+      signedAt: nowStr,
+    };
+    saveAllFieldTripConsents([saved, ...existing]);
+  }
+
+  const notif: AppNotification = {
+    id: `NTF-CNS-${Date.now().toString().slice(-5)}`,
+    eventType: 'admin_inbox',
+    title: `E-Consent Imalaa (${saved.decision.toUpperCase()}): ${saved.studentName}`,
+    message: `Maatiin ${saved.parentName} imala ${saved.tripId} irratti ${saved.decision} jedhanii mallatteessan.`,
+    createdAt: nowStr,
+    priority: 'normal',
+    targetAudience: 'teachers',
+    relatedRequestId: saved.tripId,
+    readByKeys: [],
+  };
+  saveAllNotifications([notif, ...getStoredNotifications().slice(0, 49)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+  return saved;
+}
+
+// =========================================================================
+// 50. TEACHER CLASSROOM OBSERVATION & CPD QUALITY ASSURANCE HUB
+// =========================================================================
+const TEACHER_OBS_KEY = 'cha_teacher_observations_v1';
+const TEACHER_CPD_KEY = 'cha_teacher_cpd_logs_v1';
+
+const INITIAL_OBSERVATIONS: TeacherObservationRecord[] = [
+  {
+    id: 'OBS-2026-01',
+    teacherId: '153',
+    teacherName: 'Barsiisaa Chala Merga',
+    department: 'General Science & Afaan Oromoo',
+    gradeObserved: 'Grade 7 - Section B',
+    subjectObserved: 'General Science & Lab',
+    observationDate: '2026-11-20',
+    observerName: 'Principal Diriba Gemechu',
+    lessonReadiness: 5,
+    studentEngagement: 5,
+    trilingualClarity: 5,
+    labAndAidsUsage: 4,
+    overallPercent: 95,
+    strengths: 'Strong bilingual concept bridging (Afaan Oromoo & English) and interactive lab questioning.',
+    growthGoal: 'Include timed 3-minute exit ticket check for all back-row learners.',
+    teacherAcknowledged: true,
+  },
+  {
+    id: 'OBS-2026-02',
+    teacherId: '158',
+    teacherName: 'Ms. Bethlehem Dawit',
+    department: 'English Language',
+    gradeObserved: 'Grade 6 - Section A',
+    subjectObserved: 'English Grammar & Composition',
+    observationDate: '2026-11-22',
+    observerName: 'Principal Diriba Gemechu',
+    lessonReadiness: 5,
+    studentEngagement: 4,
+    trilingualClarity: 4,
+    labAndAidsUsage: 4,
+    overallPercent: 85,
+    strengths: 'Clear board organization and energetic pair reading dialogues.',
+    growthGoal: 'Pair quiet learners with peer mentors during oral storytelling.',
+    teacherAcknowledged: false,
+  },
+];
+
+const INITIAL_CPD_LOGS: TeacherCpdLog[] = [
+  {
+    id: 'CPD-2026-01',
+    teacherId: '153',
+    teacherName: 'Barsiisaa Chala Merga',
+    workshopTitle: 'STEM Inquiry & Microscopy Teaching Workshop',
+    provider: 'Oromia Education Bureau / Chilimo Academy',
+    hoursEarned: 12,
+    completedDate: '2026-11-12',
+    certificateRef: 'OEB-CPD-2026-881',
+    verifiedByAdmin: true,
+  },
+  {
+    id: 'CPD-2026-02',
+    teacherId: '153',
+    teacherName: 'Barsiisaa Chala Merga',
+    workshopTitle: 'Digital GradeBook & OMR Assessment Design',
+    provider: 'Chilimo ICT Center',
+    hoursEarned: 6,
+    completedDate: '2026-11-24',
+    certificateRef: 'CHA-CPD-104',
+    verifiedByAdmin: false,
+  },
+];
+
+export function getStoredTeacherObservations(): TeacherObservationRecord[] {
+  return loadOrSeed<TeacherObservationRecord[]>(TEACHER_OBS_KEY, INITIAL_OBSERVATIONS);
+}
+
+export function saveAllTeacherObservations(items: TeacherObservationRecord[]): void {
+  saveItem(TEACHER_OBS_KEY, items);
+}
+
+export function addTeacherObservation(
+  input: Omit<TeacherObservationRecord, 'id' | 'overallPercent' | 'teacherAcknowledged'>
+): TeacherObservationRecord {
+  const total =
+    input.lessonReadiness + input.studentEngagement + input.trilingualClarity + input.labAndAidsUsage;
+  const overallPercent = Math.round((total / 20) * 100);
+  const created: TeacherObservationRecord = {
+    ...input,
+    id: `OBS-${Date.now().toString().slice(-6)}`,
+    overallPercent,
+    teacherAcknowledged: false,
+  };
+  saveAllTeacherObservations([created, ...getStoredTeacherObservations()]);
+
+  const notif: AppNotification = {
+    id: `NTF-OBS-${Date.now().toString().slice(-5)}`,
+    eventType: 'admin_reply',
+    title: `Madaallii Daawwannaa Daree: ${overallPercent}% (${created.gradeObserved})`,
+    message: `${created.observerName}: ${created.strengths} | Goal: ${created.growthGoal}`,
+    createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    priority: 'normal',
+    targetAudience: 'teachers',
+    targetUserId: created.teacherId,
+    relatedRequestId: created.id,
+    readByKeys: [],
+  };
+  saveAllNotifications([notif, ...getStoredNotifications().slice(0, 49)]);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('chilimo:notification', { detail: notif }));
+  }
+  return created;
+}
+
+export function acknowledgeObservation(obsId: string): TeacherObservationRecord | null {
+  const existing = getStoredTeacherObservations();
+  let updated: TeacherObservationRecord | null = null;
+  const next = existing.map((o) => {
+    if (o.id !== obsId) return o;
+    updated = { ...o, teacherAcknowledged: true };
+    return updated;
+  });
+  if (!updated) return null;
+  saveAllTeacherObservations(next);
+  return updated;
+}
+
+export function getStoredTeacherCpdLogs(): TeacherCpdLog[] {
+  return loadOrSeed<TeacherCpdLog[]>(TEACHER_CPD_KEY, INITIAL_CPD_LOGS);
+}
+
+export function saveAllTeacherCpdLogs(logs: TeacherCpdLog[]): void {
+  saveItem(TEACHER_CPD_KEY, logs);
+}
+
+export function addTeacherCpdLog(
+  input: Omit<TeacherCpdLog, 'id' | 'verifiedByAdmin'> & { verifiedByAdmin?: boolean }
+): TeacherCpdLog {
+  const created: TeacherCpdLog = {
+    ...input,
+    id: `CPD-${Date.now().toString().slice(-6)}`,
+    verifiedByAdmin: Boolean(input.verifiedByAdmin),
+  };
+  saveAllTeacherCpdLogs([created, ...getStoredTeacherCpdLogs()]);
+  return created;
+}
+
+export function verifyTeacherCpdLog(cpdId: string): TeacherCpdLog | null {
+  const existing = getStoredTeacherCpdLogs();
+  let updated: TeacherCpdLog | null = null;
+  const next = existing.map((c) => {
+    if (c.id !== cpdId) return c;
+    updated = { ...c, verifiedByAdmin: true };
+    return updated;
+  });
+  if (!updated) return null;
+  saveAllTeacherCpdLogs(next);
+  return updated;
+}
+
+
+
+
+
+
+
+
 

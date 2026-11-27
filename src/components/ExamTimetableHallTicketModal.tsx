@@ -20,7 +20,8 @@ import {
   getStoredExamTimetables, 
   getStoredHallTickets, 
   CHILIMO_INFO,
-  getStoredUsers 
+  getStoredUsers,
+  getSchoolLogoUrl
 } from '../data/mockData';
 
 interface ExamTimetableHallTicketModalProps {
@@ -322,9 +323,9 @@ export const ExamTimetableHallTicketModal: React.FC<ExamTimetableHallTicketModal
             <div className="flex flex-col sm:flex-row justify-between items-center pb-4 border-b-2 border-[#0f1e36] gap-3">
               <div className="flex items-center gap-3">
                 <img 
-                  src="/assets/aistudio/Chilimo_Academy_Crest_Emblem__1__1e3fdd6e.png" 
+                  src={getSchoolLogoUrl()} 
                   alt="Chilimo Crest" 
-                  className="w-14 h-14 object-contain"
+                  className="w-20 h-14 object-contain"
                 />
                 <div>
                   <h3 className="font-serif font-black text-xl text-[#0f1e36] uppercase tracking-tight">

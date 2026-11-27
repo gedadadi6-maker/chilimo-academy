@@ -18,7 +18,9 @@ import {
   AlertCircle,
   TrendingUp,
   Landmark,
-  FileSpreadsheet
+  FileSpreadsheet,
+  QrCode,
+  ImagePlus
 } from 'lucide-react';
 import { Language, StaffEmployeeRecord, StaffPayrollSlip, UserAccount } from '../types';
 import { 
@@ -29,6 +31,8 @@ import {
   saveAllPayrollSlips,
   calculateEthiopianTax
 } from '../data/mockData';
+import { readAndCompressUpload } from '../utils/imageUpload';
+import { SmartDigitalIdCardModal } from './SmartDigitalIdCardModal';
 
 interface StaffPayrollManagementModalProps {
   isOpen: boolean;
@@ -65,9 +69,12 @@ export const StaffPayrollManagementModal: React.FC<StaffPayrollManagementModalPr
     transportAllowance: 1200,
     positionAllowance: 0,
     overtimeOrBonus: 0,
-    status: 'active'
+    status: 'active',
+    photoUrl: '',
+    bloodType: 'O+'
   });
   const [successToast, setSuccessToast] = useState<string>('');
+  const [staffIdCardHolderId, setStaffIdCardHolderId] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -163,7 +170,9 @@ export const StaffPayrollManagementModal: React.FC<StaffPayrollManagementModalPr
         transportAllowance: Number(staffForm.transportAllowance) || 0,
         positionAllowance: Number(staffForm.positionAllowance) || 0,
         overtimeOrBonus: Number(staffForm.overtimeOrBonus) || 0,
-        status: staffForm.status || 'active'
+        status: staffForm.status || 'active',
+        photoUrl: staffForm.photoUrl || undefined,
+        bloodType: staffForm.bloodType || 'O+'
       };
       const updated = [newStaff, ...employees];
       setEmployees(updated);
@@ -455,15 +464,28 @@ export const StaffPayrollManagementModal: React.FC<StaffPayrollManagementModalPr
                   return (
                     <div key={emp.id} className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm hover:border-emerald-300 transition flex flex-col justify-between">
                       <div>
-                        <div className="flex items-start justify-between">
-                          <div>
-                            <span className="text-[10px] font-mono font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
-                              {emp.employeeId}
-                            </span>
-                            <h4 className="font-bold text-slate-900 text-sm mt-1">{emp.fullName}</h4>
-                            <div className="text-xs text-emerald-700 font-medium">{emp.role} • {emp.department}</div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            {emp.photoUrl ? (
+                              <img
+                                src={emp.photoUrl}
+                                alt={emp.fullName}
+                                className="w-10 h-11 rounded-lg object-cover border border-emerald-300 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-10 h-11 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500 font-bold text-xs shrink-0">
+                                {emp.fullName.split(' ').slice(0, 2).map(w => w[0]).join('')}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <span className="text-[10px] font-mono font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
+                                {emp.employeeId}
+                              </span>
+                              <h4 className="font-bold text-slate-900 text-sm mt-1 truncate">{emp.fullName}</h4>
+                              <div className="text-xs text-emerald-700 font-medium truncate">{emp.role} • {emp.department}</div>
+                            </div>
                           </div>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
                             emp.status === 'active' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
                           }`}>
                             {emp.status}
@@ -503,10 +525,18 @@ export const StaffPayrollManagementModal: React.FC<StaffPayrollManagementModalPr
 
                       <div className="mt-3 pt-2 flex items-center justify-end space-x-2">
                         <button
-                          onClick={() => openEditStaff(emp)}
-                          className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-xs font-semibold transition"
+                          type="button"
+                          onClick={() => setStaffIdCardHolderId(emp.employeeId)}
+                          className="px-3 py-1 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition"
                         >
-                          Gulaali (Edit Salary)
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>ID Front/Back</span>
+                        </button>
+                        <button
+                          onClick={() => openEditStaff(emp)}
+                          className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-xs font-semibold transition cursor-pointer"
+                        >
+                          Gulaali (Edit)
                         </button>
                       </div>
                     </div>
@@ -959,6 +989,59 @@ export const StaffPayrollManagementModal: React.FC<StaffPayrollManagementModalPr
                 </div>
               </div>
 
+              {/* Staff Photo Upload & Blood Group for ID Card */}
+              <div className="p-3 bg-emerald-50/60 border border-emerald-200 rounded-xl flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  {staffForm.photoUrl ? (
+                    <img
+                      src={staffForm.photoUrl}
+                      alt="Staff Portrait"
+                      className="w-11 h-12 rounded-lg object-cover border border-amber-400"
+                    />
+                  ) : (
+                    <div className="w-11 h-12 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-400">
+                      <ImagePlus className="w-4 h-4" />
+                    </div>
+                  )}
+                  <div>
+                    <div className="font-bold text-slate-800 text-xs">Suuraa ID Hojjataa (Staff ID Photo)</div>
+                    <div className="text-[10px] text-slate-500">Kaardii Fuuldura & Duuba hojjataa irratti mul'ata</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={staffForm.bloodType || 'O+'}
+                    onChange={(e) => setStaffForm({ ...staffForm, bloodType: e.target.value })}
+                    className="px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold"
+                    title="Garee Dhiigaa (Blood Type)"
+                  >
+                    {['O+', 'A+', 'B+', 'AB+', 'O-', 'A-', 'B-', 'AB-'].map((b) => (
+                      <option key={b} value={b}>Blood: {b}</option>
+                    ))}
+                  </select>
+                  <label className="px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-800 cursor-pointer inline-flex items-center gap-1">
+                    <ImagePlus className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>{staffForm.photoUrl ? 'Suuraa Jijjiiri' : 'Suuraa Upload'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const { dataUrl } = await readAndCompressUpload(file, 480, 0.82);
+                          setStaffForm((prev) => ({ ...prev, photoUrl: dataUrl }));
+                        } catch {
+                          showToast('Suuraa dubbisuun hin danda’amne.');
+                        }
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+
               <div className="flex items-center justify-end space-x-2 pt-3 border-t">
                 <button
                   type="button"
@@ -977,6 +1060,16 @@ export const StaffPayrollManagementModal: React.FC<StaffPayrollManagementModalPr
             </form>
           </div>
         </div>
+      )}
+
+      {staffIdCardHolderId && (
+        <SmartDigitalIdCardModal
+          defaultHolderId={staffIdCardHolderId}
+          onClose={() => {
+            setStaffIdCardHolderId(null);
+            setEmployees(getStoredStaffEmployees());
+          }}
+        />
       )}
 
     </div>

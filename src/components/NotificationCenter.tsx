@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bell, FileCheck2, Megaphone, CheckCheck, ArrowRight, X, AlertCircle } from 'lucide-react';
+import { Bell, FileCheck2, Megaphone, CheckCheck, ArrowRight, X, AlertCircle, MessageSquare } from 'lucide-react';
 import { Language, UserAccount, AppNotification, AppView } from '../types';
 import {
   getStoredNotifications,
@@ -13,6 +13,11 @@ function isNotificationVisibleForUser(
   user: UserAccount | null
 ): boolean {
   if (user && (user.role === 'admin' || user.role === 'employee')) return true;
+  if (n.targetAudience === 'admin') return false;
+  if (n.targetUserId) {
+    if (!user) return n.targetUserId === 'guest';
+    return n.targetUserId === user.id || n.targetUserId === 'guest';
+  }
   if (n.targetAudience === 'all') return true;
   if (!user) return n.targetAudience === 'parents' || n.targetAudience === 'students';
   if (user.role === 'student' && n.targetAudience === 'students') return true;
@@ -36,7 +41,7 @@ export const NotificationBellDrawer: React.FC<NotificationBellDrawerProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<AppNotification[]>(getStoredNotifications);
-  const [filter, setFilter] = useState<'all' | 'admission_status' | 'notice_board' | 'unread'>('all');
+  const [filter, setFilter] = useState<'all' | 'admission_status' | 'notice_board' | 'admin_reply' | 'unread'>('all');
   const containerRef = useRef<HTMLDivElement>(null);
 
   const readerKey = currentUser ? `usr:${currentUser.id}` : 'guest';
@@ -70,6 +75,7 @@ export const NotificationBellDrawer: React.FC<NotificationBellDrawerProps> = ({
     if (filter === 'unread') return !n.readByKeys.includes(readerKey);
     if (filter === 'admission_status') return n.eventType === 'admission_status';
     if (filter === 'notice_board') return n.eventType === 'notice_board';
+    if (filter === 'admin_reply') return n.eventType === 'admin_reply' || n.eventType === 'admin_inbox';
     return true;
   });
 
@@ -79,6 +85,13 @@ export const NotificationBellDrawer: React.FC<NotificationBellDrawerProps> = ({
     setOpen(false);
     if (item.eventType === 'admission_status' && item.relatedApplicationId) {
       onTrackApplication(item.relatedApplicationId);
+    } else if (item.eventType === 'admin_inbox' && currentUser && (currentUser.role === 'admin' || currentUser.role === 'employee')) {
+      onNavigate('admin_dashboard');
+    } else if (item.eventType === 'admin_reply' && currentUser) {
+      if (currentUser.role === 'student') onNavigate('student_dashboard');
+      else if (currentUser.role === 'parent') onNavigate('parent_dashboard');
+      else if (currentUser.role === 'teacher') onNavigate('teacher_dashboard');
+      else onNavigate('home');
     } else {
       onNavigate('home');
       setTimeout(() => {
@@ -146,6 +159,7 @@ export const NotificationBellDrawer: React.FC<NotificationBellDrawerProps> = ({
             {(
               [
                 { key: 'all', label: pickLang(currentLang, 'Hunda', 'All', 'ሁሉም') },
+                { key: 'admin_reply', label: pickLang(currentLang, 'Deebii Admin', 'Admin Replies', 'የአስተዳደር መልስ') },
                 { key: 'admission_status', label: pickLang(currentLang, 'Galmee', 'Admissions', 'ምዝገባ') },
                 { key: 'notice_board', label: pickLang(currentLang, 'Gabatee Oduu', 'Notice Board', 'ማስታወቂያ') },
                 { key: 'unread', label: pickLang(currentLang, 'Haaraa', 'Unread', 'ያልተነበቡ') }
@@ -193,11 +207,15 @@ export const NotificationBellDrawer: React.FC<NotificationBellDrawerProps> = ({
                       className={`p-2 rounded-lg shrink-0 mt-0.5 ${
                         item.eventType === 'admission_status'
                           ? 'bg-emerald-50 text-emerald-700'
+                          : item.eventType === 'admin_reply' || item.eventType === 'admin_inbox'
+                          ? 'bg-blue-50 text-blue-700'
                           : 'bg-amber-50 text-amber-700'
                       }`}
                     >
                       {item.eventType === 'admission_status' ? (
                         <FileCheck2 className="w-4 h-4" />
+                      ) : item.eventType === 'admin_reply' || item.eventType === 'admin_inbox' ? (
+                        <MessageSquare className="w-4 h-4" />
                       ) : (
                         <Megaphone className="w-4 h-4" />
                       )}
@@ -208,6 +226,10 @@ export const NotificationBellDrawer: React.FC<NotificationBellDrawerProps> = ({
                         <span className="font-semibold text-amber-800">
                           {item.eventType === 'admission_status'
                             ? pickLang(currentLang, 'Haala Galmee', 'Admission Update', 'የምዝገባ ሁኔታ')
+                            : item.eventType === 'admin_reply'
+                            ? pickLang(currentLang, 'Deebii Admin', 'Admin Reply', 'የአስተዳደር መልስ')
+                            : item.eventType === 'admin_inbox'
+                            ? pickLang(currentLang, 'Ergaa Haaraa (Inbox)', 'New Admin Inbox', 'አዲስ የአስተዳደር መልዕክት')
                             : pickLang(currentLang, 'Gabatee Oduu', 'Notice Board', 'ማስታወቂያ ሰሌዳ')}
                         </span>
                         <span className="font-mono text-slate-400 tabular-nums shrink-0">
@@ -286,6 +308,13 @@ export const LiveNotificationToast: React.FC<LiveNotificationToastProps> = ({
     setActiveToast(null);
     if (target.eventType === 'admission_status' && target.relatedApplicationId) {
       onTrackApplication(target.relatedApplicationId);
+    } else if (target.eventType === 'admin_inbox' && currentUser && (currentUser.role === 'admin' || currentUser.role === 'employee')) {
+      onNavigate('admin_dashboard');
+    } else if (target.eventType === 'admin_reply' && currentUser) {
+      if (currentUser.role === 'student') onNavigate('student_dashboard');
+      else if (currentUser.role === 'parent') onNavigate('parent_dashboard');
+      else if (currentUser.role === 'teacher') onNavigate('teacher_dashboard');
+      else onNavigate('home');
     } else {
       onNavigate('home');
       setTimeout(() => {
@@ -306,6 +335,8 @@ export const LiveNotificationToast: React.FC<LiveNotificationToastProps> = ({
             <AlertCircle className="w-4 h-4" />
           ) : activeToast.eventType === 'admission_status' ? (
             <FileCheck2 className="w-4 h-4" />
+          ) : activeToast.eventType === 'admin_reply' || activeToast.eventType === 'admin_inbox' ? (
+            <MessageSquare className="w-4 h-4" />
           ) : (
             <Megaphone className="w-4 h-4" />
           )}
@@ -316,6 +347,10 @@ export const LiveNotificationToast: React.FC<LiveNotificationToastProps> = ({
             <span className="text-[11px] font-semibold text-amber-300">
               {activeToast.eventType === 'admission_status'
                 ? pickLang(currentLang, 'Haalli Galmee Jijjiirame', 'Admission Status Changed', 'የምዝገባ ሁኔታ ተቀይሯል')
+                : activeToast.eventType === 'admin_reply'
+                ? pickLang(currentLang, 'Deebii Admin Haaraa', 'New Admin Reply', 'አዲስ የአስተዳደር መልስ')
+                : activeToast.eventType === 'admin_inbox'
+                ? pickLang(currentLang, 'Ergaa Haaraa (Central Inbox)', 'New Central Inbox Request', 'አዲስ የአስተዳደር ጥያቄ')
                 : pickLang(currentLang, 'Beeksisa Gabatee Oduu Haaraa', 'New Notice Board Post', 'አዲስ ማስታወቂያ ወጥቷል')}
             </span>
             <button
@@ -342,6 +377,8 @@ export const LiveNotificationToast: React.FC<LiveNotificationToastProps> = ({
               <span>
                 {activeToast.eventType === 'admission_status'
                   ? pickLang(currentLang, 'Haala Galmee Ilaali', 'View Status', 'ሁኔታውን ይመልከቱ')
+                  : activeToast.eventType === 'admin_reply' || activeToast.eventType === 'admin_inbox'
+                  ? pickLang(currentLang, 'Poortaalii Bani', 'Open Dashboard', 'ዳሽቦርድ ክፈት')
                   : pickLang(currentLang, 'Gabatee Oduu Bani', 'Open Notice Board', 'ማስታወቂያ ሰሌዳ ክፈት')}
               </span>
               <ArrowRight className="w-3.5 h-3.5" />
